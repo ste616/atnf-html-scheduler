@@ -1207,6 +1207,7 @@ sub jsonParse($$) {
 		      "impossible" => "",
 		      "service" => "",
 		      "instrumentId" => &zapper($cover->{'instrumentId'}),
+		      "otherCode" => &zapper($cover->{'previousProject'}),
 		      "help" => &zapper($cover->{'helpRequired'}),
 		      "comments" => $cmnts,
 		      "other" => &arrayFlattener($cover->{'otherInformation'}),
@@ -1853,6 +1854,19 @@ sub printFileJson($$$$$$$$$$$) {
 				  $p->{'coI_countries'}, $p->{'coI_emails'}, $p->{'help'});
 	my $s = $proj->{'slot'};
 	my $o = $p->{'observations'};
+	# Find the appropriate score.
+	my $pscore = 1;
+	#print("finding score for ".$p->{'project'}."\n");
+	#print(" score file says <".$scores->{$p->{'project'}}.">\n");
+	if ((defined $scores->{$p->{'project'}}) &&
+	    ($scores->{$p->{'project'}} ne "")) {
+	    $pscore = $scores->{$p->{'project'}};
+	} elsif ((defined $p->{'otherCode'}) &&
+		 (defined $scores->{$p->{'otherCode'}})) {
+	    $pscore = $scores->{$p->{'otherCode'}};
+	} else {
+	    print("no score found ".$p->{'otherCode'}."\n");
+	}
 	for (my $j = 0; $j <= $#{$o->{'requested_times'}}; $j++) {
 	    for (my $k = 0; $k < $o->{'nrepeats'}->[$j]; $k++) {
 		push @{$s}, &createSlot(
@@ -1862,7 +1876,7 @@ sub printFileJson($$$$$$$$$$$) {
 		    $o->{'requested_sources'}->[$j],
 		    $o->{'requested_positions'}->[$j],
 		    $o->{'requested_times'}->[$j],
-		    $scores->{$p->{'project'}}, 0, 
+		    $pscore, 0, 
 		    $o->{'requested_lsts'}->[$j]->[0],
 		    $o->{'requested_lsts'}->[$j]->[1]
 		    );
