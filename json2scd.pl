@@ -40,45 +40,52 @@ if ($infile =~ /\.json$/) {
     my $jref = $json->decode($jstring);
     my $prog = $jref->{'program'};
 
+    print "filling observatory strings\n";
     &fillObsStrings($prog);
 
     # Sort the slots.
+    print "sorting slots\n";
     &slotSorter($prog);
     
     # Write the SCD file.
     #print " SCD output\n";
-    &writeScd($prog);
+    #&writeScd($prog);
 
     # Truncate the schedule if required for release.
+    print "truncating schedule file\n";
     my $truncprog = &truncateProgram($prog);
     
     # Write the PS file.
-    #print " postscript output\n";
+    print " postscript output\n";
     &writePostscriptSchedule($truncprog);
     
     # Write the schedule summary.
-    #print " schedule summary\n";
+    print " schedule summary\n";
     &writeScheduleSummary($truncprog);
 
     # Write out a file for the usage stats and the
     # maintenance text file.
-    #print " text schedules\n";
+    print " text schedules\n";
     &writeTextSchedules($truncprog);
 
     # Write out the HTML summaries.
-    #print " HTML schedules\n";
+    print " HTML schedules\n";
     &writeHTMLSchedules($truncprog);
 
     # Create the graphical schedule pages.
+    print " graphical schedules\n";
     &writeGraphicalSchedules($truncprog);
 
     # Create the JSON schedule output.
+    print " JSON schedules\n";
     &writeJSONSchedule($truncprog);
 
     # Create the file that goes back into OPAL.
+    print " OPAL file\n";
     &writeOPALFile($truncprog);
 
     # Write out statistics for the Annual Report.
+    print " statistics\n";
     &writeStatistics($truncprog);
     
     close(P);
@@ -139,7 +146,7 @@ sub truncateProgram($) {
     if (defined $prog->{'releasedates'}->{'end'}) {
 	$erelease = &stringToDatetime($prog->{'releasedates'}->{'end'});
     }
-    my $sreleasee = $srelease->epoch();
+    my $sreleasee = $srelease->epoch() - 10 * 86400;
     my $ereleasee = $erelease->epoch();
     
     # Now work out which slots to keep.
@@ -155,7 +162,16 @@ sub truncateProgram($) {
 		  ($truncprog->{'project'}->[$i]->{'slot'}->[$j]->{'scheduled_start'} <
 		   $ereleasee)) ||
 		 ($truncprog->{'project'}->[$i]->{'slot'}->[$j]->{'scheduled_duration'} == 0)) ||
-		($truncprog->{'project'}->[$i]->{'ident'} eq "CONFIG")) {
+		(($truncprog->{'project'}->[$i]->{'ident'} eq "CONFIG") &&
+		 ($truncprog->{'project'}->[$i]->{'slot'}->[$j]->{'scheduled_start'} < $ereleasee))) {
+		# We can truncate the slot if we need to and it is an appropriate type.
+		if (($truncprog->{'project'}->[$i]->{'slot'}->[$j]->{'scheduled_start'} < $ereleasee) &&
+		    (($truncprog->{'project'}->[$i]->{'slot'}->[$j]->{'scheduled_start'} +
+		      $truncprog->{'project'}->[$i]->{'slot'}->[$j]->{'scheduled_duration'}) > $ereleasee) &&
+		    ($truncprog->{'project'}->[$i]->{'ident'} eq "MAINT")) {
+		    $truncprog->{'project'}->[$i]->{'slot'}->[$j]->{'scheduled_duration'} =
+			$ereleasee - $truncprog->{'project'}->[$i]->{'slot'}->[$j]->{'scheduled_start'};
+		}
 		push @nslots, $truncprog->{'project'}->[$i]->{'slot'}->[$j];
 	    }
 	}
@@ -754,10 +770,6 @@ sub printps($$) {
 	    }
 	}
     }
-    if ($somesched == 0) {
-	# nothing scheduled
-	$lastTime = $time2;
-    }
     #print "3 day1 = $day1\n";
 
     my $semend = &stringToDatetime($prog->{'term'}->{'end'});
@@ -781,6 +793,10 @@ sub printps($$) {
 	}
     }
     #print "4 day1 = $day1\n";
+    if ($somesched == 0) {
+	# nothing scheduled
+	$lastTime = $time2;
+    }
 
     
     #print $semend."\n";
@@ -1056,7 +1072,9 @@ sub ps_sch_box($$$) {
 	    }
 #	} elsif ($proj->{'ident'} eq "MAINT") {
 #	    $tstring = " () mnt_box";
-	} elsif ($proj->{'ident'} eq "CABB") {
+	} elsif (($proj->{'ident'} eq "CABB") ||
+		 ($proj->{'ident'} eq "BIGCAT") ||
+		 ($proj->{'ident'} eq "SHUTDOWN")) {
 	    my $sstring = $slot->{'source'};
 	    if ($slot->{'source'} =~ /^\!/) {
 		$sstring =~ s/^\!//;
@@ -1169,6 +1187,7 @@ sub sortSlots($$) {
 		push @dets, { 'time' => ($slot->{'scheduled_start'} * 1),
 			      'ident' => $proj->{'ident'}, 'isNAPA' => $isnapa,
 			      'proj' => $proj, 'slot' => $slot };
+		$nscheduled++;
 	    }
 	}
 	if ($isnapa && ($nscheduled == 0) && $includeNAPA) {
@@ -1419,7 +1438,7 @@ sub writeTextSchedules($) {
     print H "<br>Daylight Saving will \n";
     printf H ("<p>This is version %d of the current schedule</p>\n", 
 	      $prog->{'term'}->{'version'});
-    my $mnth = substr($prog->{'term'}->{'term'}, 3, 3);
+    my $mnth = substr($prog->{'term'}->{'term'}, 4, 3);
     if ($mnth eq "OCT") {
 	$mnth = "October";
     } else {
@@ -1692,12 +1711,12 @@ sub writeHTMLSchedules($) {
 	      $prog->{'term'}->{'term'}, $obsStrings{'timezoneLabel'}, "title");
     printf U ($tformat, "title", $obsStrings{'name'}, 
 	      $prog->{'term'}->{'term'}, "UT", "title");
-    $prelines = '<?php include( $_SERVER[DOCUMENT_ROOT] . "'.
+    $prelines = '<?php include( $_SERVER[\'DOCUMENT_ROOT\'] . "'.
 	'/includes/standard_head.inc" ) ?>'.
 	'<style>#tt th { border: 2px solid black; padding: 0.4em; }'.
 	'#tt td { border: 2px solid black; padding: 0.4em; }'.
 	'</style></head><body><!-- content -->'.
-	'<?php include( $_SERVER[DOCUMENT_ROOT] . "'.
+	'<?php include( $_SERVER[\'DOCUMENT_ROOT\'] . "'.
 	'/includes/title_bar_atnf.inc" ) ?><center>';
     print A $prelines;
     print U $prelines;
@@ -1834,7 +1853,7 @@ sub writeGraphicalSchedules($) {
 
     # Start by converting the PS to the PNGS.
     my $pfx = &outfilePrefix($prog);
-    my $psfile = $pfx.".ps";
+    my $pdffile = $pfx.".pdf";
 
     my $imwidth = 848;
     my $imheight = 1102;
@@ -1846,18 +1865,27 @@ sub writeGraphicalSchedules($) {
 
     # Make and crop all the PNGs.
     my $pngfile_pfx = $obsStrings{'short'};
-    my $convcmd = "/usr/bin/convert -background white -alpha off ".
-	"-density 300 -resize ".$imwidth."x".$imheight." -scene 1 ".
-	$psfile." ".$jdir."/".$pngfile_pfx."%03d.png";
+    #    my $convcmd = "/usr/bin/convert -background white -alpha off ".
+    #	"-density 300 -resize ".$imwidth."x".$imheight." -scene 1 ".
+    #	$psfile." ".$jdir."/".$pngfile_pfx."%03d.png";
+    my $convcmd = "/usr/bin/pdftoppm -png -thinlinemode solid -scale-to-x ".$imwidth.
+	" -scale-to-y ".$imheight." -x 65 -y 65 -W 680 -H 978 ".
+	$pdffile." ".$jdir."/".$pngfile_pfx;
     system $convcmd;
     my @bigpng = glob "'${jdir}/${pngfile_pfx}*.png'";
     my $ndir = $obsStrings{'directory'};
     for (my $i = 0; $i <= $#bigpng; $i++) {
 	my $opng = $bigpng[$i];
+	# We have to rename because of the way pdftoppm names its output.
+	# We do the - substitute first since the tmp directory definitely
+	# has no - in it, whereas the final directory may well have.
+	$opng =~ s/\-/0/g;
 	$opng =~ s/$jdir/$ndir/;
-	my $cropcmd = "/usr/bin/convert -crop 674x1008+65+25 ".
-	    $bigpng[$i]." ".$opng;
-	system $cropcmd;
+	#my $cropcmd = "/usr/bin/convert -crop 674x1008+65+25 ".
+	#    $bigpng[$i]." ".$opng;
+	#system $cropcmd;
+	my $mvcmd = "mv ".$bigpng[$i]." ".$opng;
+	system $mvcmd;
     }
 
     # Work out the start Monday.

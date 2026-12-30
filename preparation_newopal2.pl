@@ -1,7 +1,7 @@
 #!/usr/bin/perl
 
 use URI;
-use Web::Scraper;
+#use Web::Scraper;
 use Encode;
 use DateTime;
 use JSON;
@@ -791,7 +791,7 @@ sub getObs($$$) {
 				 $tdec, $b, $obs, \%ellim, \%lat);
 	push @radecs, &stripSpacing($ra.",".$dec);
 	push @requested_times, $reptime;
-	print "time = $reptime reps = ".($obsarr->[$i]->{'repeats'} * $xtra_reps)."\n";
+	#print "time = $reptime reps = ".($obsarr->[$i]->{'repeats'} * $xtra_reps)."\n";
 	push @repeats, $obsarr->[$i]->{'repeats'} * $xtra_reps;
 	if ($obs eq "atca") {
 	    my $a = lc $obsarr->[$i]->{'arrayConfiguration'};
@@ -836,7 +836,7 @@ sub getObs($$$) {
 		    $recvs = $instdetails->{$kid}->{'receivers'};
 		    for (my $j = 0; $j <= $#{$recvs}; $j++) {
 			push @arrs, &stripSpacing($recvs->[$j]);
-			print "receiver = $recvs->[$j]\n";
+			#print "receiver = $recvs->[$j]\n";
 		    }
 		}
 	    }
@@ -1082,9 +1082,12 @@ sub getPublicHolidays() {
     };
     
     # Get the information from the web site.
-    my $res = $dates->scrape(
-	URI->new("https://www.industrialrelations.nsw.gov.au/public-holidays/public-holidays-in-nsw")
-	);
+    my $res;
+    #my $res = $dates->scrape(
+#	URI->new("https://www.industrialrelations.nsw.gov.au/public-holidays/public-holidays-in-nsw")
+#	);
+
+    return undef;
     
     # Work out the shape of the table.
     my $nrows = $#{$res->{rows}} + 1;
@@ -1873,8 +1876,9 @@ sub printFileJson($$$$$$$$$$$) {
 	}
     }
     # And the VLBI time.
-    $proj = &createProject("VLBI", "ASTRO", "Phillips", "", "VLBI", "", "",
-			   $colours, [], "CASS", "Australia", "Chris.Phillips\@csiro.au");
+    $proj = &createProject("VLBI", "ASTRO", "Edwards", "", "VLBI", "", "",
+			   $colours, [], "CASS", "Australia",
+			   "Philip.Edwards\@csiro.au");
     push @{$u->{'project'}}, $proj;
     $s = $proj->{'slot'};
     for (my $i = 0; $i <= $#{$vlbi}; $i++) {
