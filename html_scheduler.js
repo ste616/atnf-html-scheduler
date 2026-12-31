@@ -88,7 +88,10 @@ const configDescriptor = { 'atca': {
     'uwl + 13mm': [ 7, "any", "uwl", "13mm", "k" ],
     'uwl + 13mm + mars': [ 8, "any", "uwl", "mars", "13mm", "k" ],
     'uwl + mars': [ 9, "any", "uwl", "mars" ],
-    'uwl': [ 10, "any", "uwl" ]
+    'uwl': [ 10, "any", "uwl" ],
+    'cryopaf': [ 11, "any", "cryopaf" ],
+    'uwl + cryopaf': [ 12, "any", "uwl", "cryopaf" ],
+    'mars + cryopaf': [ 13, "any", "mars", "cryopaf" ]
 } };
 
 // An object to hold all our measurements.
@@ -162,7 +165,7 @@ const calculateSiderealRestrictions = function(raStr, decStr, d) {
 const calculateSourceStuff = function(c, d, ellimit) {
   var mjd = date2mjd(d);
     var haset = haset_azel(c[1], observatoriesObject[obs].latitude,
-			   observatoriesObject[obs].elevationLimit);
+			   ellimit);
   var riseHour = (c[0] - haset) / 15;
   var setHour = (c[0] + haset) / 15;
   var r = lstToDaytime(riseHour, setHour, (c[0] / 15), d);
@@ -174,7 +177,9 @@ const calculateSourceStuff = function(c, d, ellimit) {
 
 const calculateSunStuff = function(d) {
   var mjd = date2mjd(d);
-  var sp = sunPosition(mjd);
+    var sp = sunPosition(mjd);
+    //console.log("sun on mjd " + mjd);
+    //console.log(sp);
   return calculateSourceStuff(sp.map(rad2deg), d, 0);
 };
 
@@ -286,6 +291,10 @@ const deg2rad = function(d) {
 const degreesBounds = function(d) {
   return numberBounds(d, 360);
 };
+
+const radiansBounds = function(d) {
+    return numberBounds(d, 2 * Math.PI);
+}
 
 // Function to calculate the DOY.
 const doy = function(d) {
@@ -529,6 +538,7 @@ const sunPosition = function(mjd) {
   // Get the right ascension in radians.
   var alpha = Math.atan2(Math.cos(deg2rad(epsilon)) * Math.sin(deg2rad(lambda)),
 			 Math.cos(deg2rad(lambda)));
+    alpha = radiansBounds(alpha);
   // And declination, in radians.
   var delta = Math.asin(Math.sin(deg2rad(epsilon)) * Math.sin(deg2rad(lambda)));
   return [ alpha, delta ];
@@ -1002,12 +1012,21 @@ const showProjectDetails = function(ident) {
 			    bandsSelectorGen(ident, sn, bandId));
       tr.appendChild(td);
     var bandwidthId = "slotbandwidth-" + ident + "-" + sn;
-    td = makeElement("td", sd.bandwidth, { 'id': bandwidthId });
+      var fillbw = sd.bandwidth;
+      if (obs == "parkes") {
+	  if (sd.scheduled_duration > 0) {
+	      var schdate = new Date(sd.scheduled_start * 1000);
+	      fillbw = schdate.toDateString();
+	  } else {
+	      fillbw = " ";
+	  }
+      }
+    td = makeElement("td", fillbw, { 'id': bandwidthId });
     if (obs == "atca") {
       addDoubleClickHandler(td, cabbSelectorGen(ident, sn,
 						bandwidthId));
-    } else if (obs == "parkes") {
-      addDoubleClickHandler(td, backendSelectorGen(ident, sn, bandwidthId));
+    //} else if (obs == "parkes") {
+    //  addDoubleClickHandler(td, backendSelectorGen(ident, sn, bandwidthId));
     }
     tr.appendChild(td);
     var sourceId = "slotsource-" + ident + "-" + sn;
@@ -1119,7 +1138,15 @@ const showProjectDetails = function(ident) {
 
       var bandwidthId = "slotbandwidth-" + ident + "-" + i;
       emptyDomNode(bandwidthId);
-      fillId(bandwidthId, s.bandwidth);
+	var bwfill = s.bandwidth;
+	if (obs == "parkes") {
+	    if (s.scheduled_duration > 0) {
+		bwfill = s.scheduled_start;
+	    } else {
+		bwfill = " ";
+	    }
+	}
+      fillId(bandwidthId, bwfill);
 
       var sourceId = "slotsource-" + ident + "-" + i;
       emptyDomNode(sourceId);
@@ -1895,7 +1922,7 @@ const setupCanvas = function(data) {
     numDays = termLengthInDays.days;
     console.log("this term has length " + numDays + " days");
     // Add some slop.
-    numDays += 7;
+    numDays += 14;
 
     // The canvas height.
     meas.height = numDays * meas.dayHeight + 2 * meas.marginTop;
@@ -1958,7 +1985,8 @@ const setupCanvas = function(data) {
   stage.add(constraintLayer);
 
   // Make the top layer, which will be for the LST and daylight.
-  var topLayer = new Konva.Layer();
+    var topLayer = new Konva.Layer();
+    var lstLayer = new Konva.Layer();
   // The group here will contain all the lines for LST, and the
   // shaded night area.
   var timeGroup = new Konva.Group({
@@ -1985,7 +2013,7 @@ const setupCanvas = function(data) {
   drawNightTimes(sunTimes, nightGroup);
   
   topLayer.add(nightGroup);
-  topLayer.add(timeGroup);
+  lstLayer.add(timeGroup);
   stage.add(topLayer);
 
   // Add the side layer for the array configuration.
@@ -2019,6 +2047,7 @@ const setupCanvas = function(data) {
 
   // Draw all the blocks we know about already.
   drawAllBlocks();
+    stage.add(lstLayer);
 };
 
 // This routine gets called when a block has been transformed.
@@ -2496,7 +2525,8 @@ const summariseSemester = function() {
 	    'nReconfigure': 0
 	  }, 'arrayLabels': [ { 'uwl': "UWL" }, { 'mb': "MULTI" },
 			      { 'mars': "MARS" }, { "k": "K" },
-			      { 'ku': "KU" }, { '10/50': "10/50cm" } ]
+			      { 'ku': "KU" }, { '10/50': "10/50cm" },
+			      { 'cryopaf': "CRYOPAF" } ]
 	};
   } else {
       r = { 'arrays': [],
@@ -2534,7 +2564,7 @@ const summariseSemester = function() {
     } else if (obs == "parkes") {
       r.arrays.push({ 'score': Math.floor(score * 10) / 10,
 		      'uwl': 0, 'mb': 0, 'ku': 0, 'k': 0, '10/50': 0,
-		      'mars': 0 });
+		      'mars': 0, 'cryopaf': 0 });
     } else {
 	// We get the configurations available from the schedule.
 	if (score == minScore) {
@@ -3346,9 +3376,14 @@ const updateSemesterSummary = function() {
       r = makeElement("tr");
       arrayTable.appendChild(r);
       th = makeElement("th", Math.floor(semFractions[i] * 100));
-      r.appendChild(th);
-      th = makeElement("th", scoreFractions[i].score);
-      r.appendChild(th);
+	r.appendChild(th);
+	if (scoreFractions[i] != null) {
+	    th = makeElement("th", scoreFractions[i].score);
+	    r.appendChild(th);
+	} else {
+	    th = makeElement("th", 0);
+	    r.appendChild(th);
+	}
       th = makeElement("th", scoreDays[i]);
       r.appendChild(th);
       for (var j = 0; j < semsum.arrayLabels.length; j++) {
@@ -3497,11 +3532,13 @@ const posTime = function(x, y) {
   // Get the time stamp here.
   var epoch = (allDates[nDays].getTime() / 1000) +
       (nHalfHours * 1800);
-    epoch = (allDates[nDays].getTime() / 1000) +
-	(nQuarterHours * 900);
+//    epoch = (allDates[nDays].getTime() / 1000) +
+//	(nQuarterHours * 900);
   console.log("clicked at ");
   
-  var r = { 'day': nDays, 'hour': (nQuarterHours / 4), 'timestamp': epoch };
+    //var r = { 'day': nDays, 'hour': (nQuarterHours / 4), 'timestamp': epoch };
+    var r = { 'day': nDays, 'hour': (nHalfHours / 2), 'timestamp': epoch };
+
   console.log(r);
   return r;
 
@@ -3608,7 +3645,14 @@ const scheduleInsert = function(ident, slotNumber, time, force, duration) {
   } else {
     // A normal project, we have to be guided by LST.
     var sidres = calculateSiderealRestrictions(
-      slot.position.ra, slot.position.dec, d);
+	slot.position.ra, slot.position.dec, d);
+      if (slot.lst_limits_used == 1) {
+	  console.log("slot LST limits found");
+	  // Overwrite the LST guidance.
+	  var lstRise = stringToDegrees(slot.lst_start, true) / 15;
+	  var lstSet = stringToDegrees(slot.lst_end, true) / 15;
+	  sidres = lstToDaytime(lstRise, lstSet, null, d);
+      }
     // The zenith time minus half the slot length should be ideal.
     var startHour = hourBounds(sidres.zenith - (slot.requested_duration / 2));
     var decDeg = stringToDegrees(slot.position.dec);
@@ -3618,9 +3662,9 @@ const scheduleInsert = function(ident, slotNumber, time, force, duration) {
       startHour = time.hour;
     }
     // Round it to the nearest half hour.
-    startHour = Math.round(4 * startHour) / 4;
+    startHour = Math.round(2 * startHour) / 2;
     // Work out if it's closer to go back or forwards.
-    if ((Math.abs(startHour - time.hour) > (slot.requested_duration / 4)) &&
+    if ((Math.abs(startHour - time.hour) > (slot.requested_duration / 2)) &&
 	(startHour < time.hour)) {
       // We've wrapped days.
       d = allDates[time.day + 1];
@@ -3737,8 +3781,10 @@ const scheduleInsert = function(ident, slotNumber, time, force, duration) {
 
 const handleCanvasClick = function(e) {
   // Get the time and day that was clicked.
-  var timeClicked = pointerTime(e);
-  
+    var timeClicked = pointerTime(e);
+    console.log("time was clicked:");
+    console.log(timeClicked);
+    
   // Check if there is a block scheduled where the click was.
   var scheduled = scheduledAt(timeClicked.timestamp);
   if (scheduled != null) {
@@ -4119,7 +4165,7 @@ const saveScheduleToServer = function() {
     //xhr.send({ "request": "save",
     //	       "schedule": JSON.stringify(scheduleData) });
     var sstring = "request=save&observatory=" + obs +
-	"&term=" + semester + "&schedule=" + JSON.stringify(scheduleData);
+	"&term=" + semester + "&schedule=" + encodeURIComponent(JSON.stringify(scheduleData));
     xhr.send(sstring);
   }
 };

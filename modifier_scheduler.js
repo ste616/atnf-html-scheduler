@@ -1422,7 +1422,7 @@ const saveScheduleToServer = function() {
 	var sstring = "request=save&observatory=" +
 	    scheduleData.program.observatory.observatory +
 	    "&term=" + scheduleData.program.term.term +
-	    "&schedule=" + JSON.stringify(scheduleData);
+	    "&schedule=" + encodeURIComponent(JSON.stringify(scheduleData));
 	xhr.send(sstring);
     }
 };
