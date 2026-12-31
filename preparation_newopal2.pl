@@ -30,6 +30,10 @@ my $legacy_time = 1200; # hours.
 my $calibration_time = 144; # hours.
 my $first_array = "";
 my $first_array_reconfignum = 100;
+my $first_array_set = 0;
+my $firstnum_set = 0;
+my $last_project_set = 0;
+my $prev_schedule = "";
 my $arrays = "";
 my $last_project = "C007";
 my $big_count = 200;
@@ -67,10 +71,11 @@ GetOptions(
     "vlbi=i" => \$vlbi_time,
     "calibration=i" => \$calibration_time,
     "tlegacy=i", \$legacy_time,
-    "first=s" => \$first_array,
-    "firstnum=i" => \$first_array_reconfignum,
+    "first=s" => sub { $first_array = $_[1]; $first_array_set = 1; },
+    "firstnum=i" => sub { $first_array_reconfignum = $_[1]; $firstnum_set = 1; },
     "arrays=s" => \$arrays,
-    "last=s" => \$last_project,
+    "last=s" => sub { $last_project = $_[1]; $last_project_set = 1; },
+    "prevschedule=s" => \$prev_schedule,
     "big=i" => \$big_count,
     "grades=s" => \$grades_file,
     "add=s" => \@added_projects,
@@ -101,6 +106,23 @@ for (my $i = 0; $i <= $#colour_specs; $i++) {
 $sem = lc($sem); # Should look like 2022OCT
 my $semname = uc($sem);
 print "== Preparing for semester $semname\n";
+
+# Optional: derive --last, --first, and --firstnum from previous semester schedule JSON.
+if ($prev_schedule ne "") {
+    my $prev_info = &parsePreviousSchedule($prev_schedule, $obs);
+    if (!$last_project_set && defined $prev_info->{'last_project'} && $prev_info->{'last_project'} ne "") {
+	$last_project = $prev_info->{'last_project'};
+	printf "II From previous schedule: --last %s\n", $last_project;
+    }
+    if (!$first_array_set && defined $prev_info->{'last_array'} && $prev_info->{'last_array'} ne "") {
+	$first_array = $prev_info->{'last_array'};
+	printf "II From previous schedule: --first %s\n", $first_array;
+    }
+    if (!$firstnum_set && defined $prev_info->{'last_reconfig_num'}) {
+	$first_array_reconfignum = $prev_info->{'last_reconfig_num'};
+	printf "II From previous schedule: --firstnum %d\n", $first_array_reconfignum;
+    }
+}
 
 # Step 1: make the directories.
 &makeMasterDirectory($sem, $clean);
@@ -169,7 +191,7 @@ my $summary = &semesterTimeSummary($obs, \@projects, \@legacy,
 my @available_arrays = split(/\,/, $arrays);
 if ($obs eq "atca") {
     for (my $i = 0; $i <= $#available_arrays; $i++) {
-	if (($available_arrays[$i] eq $first_array) &&
+	if ((lc($available_arrays[$i]) eq lc($first_array)) &&
 	    ($i != 0)) {
 	    splice @available_arrays, $i, 1;
 	    unshift @available_arrays, $first_array;
@@ -205,6 +227,61 @@ if ($obs eq "atca") {
 
 ### SUBROUTINES FOLLOW
 ### SHOULD ALL BE MOVED TO ANOTHER MODULE AT SOME POINT
+
+sub parsePreviousSchedule($$) {
+    my $schedfile = shift;
+    my $obs = shift;
+
+    die "!! Unable to find previous schedule file: $schedfile\n" if (!-e $schedfile);
+    open(PS, "<", $schedfile) or die "!! Unable to open $schedfile: $!\n";
+    my $raw = do { local $/; <PS> };
+    close(PS);
+    my $j = decode_json($raw);
+    my $prog = $j->{'program'} || {};
+
+    my $prefix = ($obs eq "parkes") ? "P" : "C";
+    my $max_num = -1;
+    my $last_proj = "";
+    my @configs;
+
+    for my $p (@{$prog->{'project'} || []}) {
+	my $ident = defined $p->{'ident'} ? $p->{'ident'} : "";
+	if ($ident =~ /^${prefix}(\d+)$/i) {
+	    my $num = $1 * 1;
+	    if ($num > $max_num) {
+		$max_num = $num;
+		$last_proj = uc($ident);
+	    }
+	}
+	if (uc($ident) eq "CONFIG") {
+	    for my $s (@{$p->{'slot'} || []}) {
+		if ($s->{'scheduled'} && defined $s->{'scheduled_start'} && $s->{'scheduled_start'} > 0) {
+		    push @configs, [
+			$s->{'scheduled_start'} * 1,
+			defined $s->{'array'} ? $s->{'array'} : "",
+			defined $s->{'source'} ? $s->{'source'} : "",
+		    ];
+		}
+	    }
+	}
+    }
+
+    my $last_array = "";
+    my $last_reconfig_num = $prog->{'special'}->{'lastReconfigNumber'};
+    if (@configs) {
+	@configs = sort { $a->[0] <=> $b->[0] } @configs;
+	$last_array = $configs[-1]->[1];
+	if ($configs[-1]->[2] =~ /(\d+)/) {
+	    $last_reconfig_num = $1 * 1;
+	}
+    }
+
+    return {
+	'last_project' => $last_proj,
+	'last_array' => $last_array,
+	'last_reconfig_num' => $last_reconfig_num,
+    };
+}
 
 sub printOutreachAbstracts($$$) {
     my $obs = shift;
