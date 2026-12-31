@@ -171,16 +171,16 @@ const stringToDegrees = function(s, inHours) {
   if (/^\-/.test(sels[0])) {
     isNeg = true;
   }
-  var d = 0, m = 0, s = 0;
-  
-  d = Math.abs(parseInt(sels[0]));
+  var d = 0, m = 0, sec = 0;
+
+  d = Math.abs(parseInt(sels[0], 10));
   if (sels.length > 1) {
-    m = parseInt(sels[1]);
+    m = parseInt(sels[1], 10);
   }
   if (sels.length > 2) {
-    var s = parseFloat(sels[2]);
+    sec = parseFloat(sels[2]);
   }
-  var n = d + m / 60.0 + s / 3600.0;
+  var n = d + m / 60.0 + sec / 3600.0;
   if (isNeg) {
     n *= -1.0;
   }
@@ -1377,7 +1377,7 @@ const termModifier = function() {
 		    "coI_affiliations": [], "coI_countries": [], "coI_emails": [],
 		    "co_investigators": [], "colour": projectTypeColours.Config,
 		    "comments": "", "excluded_dates": [], "help_required": "None",
-		    "ident": "CONFIG", "preferred_dates": "", "prefers_night": 0,
+		    "ident": "CONFIG", "type": "CONFIG", "preferred_dates": "", "prefers_night": 0,
 		    "title": "Reconfig",
 		    "slot": [ {
 			"array": termFirstConfig, "bands": [], "bandwidth": "",
@@ -1392,7 +1392,7 @@ const termModifier = function() {
 			"coI_affiliations": [], "coI_countries": [], "coI_emails": [],
 			"co_investigators": [], "colour": projectTypeColours.Maint,
 			"comments": "", "excluded_dates": [], "help_required": "None",
-			"ident": "MAINT", "preferred_dates": "", "prefers_night": 0,
+			"ident": "MAINT", "type": "MAINT", "preferred_dates": "", "prefers_night": 0,
 			"title": "Maintenance/Test",
 			"slot": [ {
 			    "array": "any", "bands": [], "bandwidth": "",

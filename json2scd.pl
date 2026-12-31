@@ -1301,40 +1301,20 @@ sub writeStatistics($) {
     }
 
     # Write it out.
+    my $pi_total = $pi_allocation_cass + $pi_allocation_aus + $pi_allocation_os;
+    my $all_total = $all_allocation_cass + $all_allocation_aus + $all_allocation_os;
+    my $pi_denom = ($pi_total == 0) ? 1 : $pi_total;
+    my $all_denom = ($all_total == 0) ? 1 : $all_total;
     print S "Time allocation by PI (%):\n";
-    if (($pi_allocation_cass + $pi_allocation_aus + $pi_allocation_os) == 0) {
-	$pi_allocation_cass = 1;
-	$pi_allocation_aus = 1;
-	$pi_allocation_os = 1;
-    }
-    if (($all_allocation_cass + $all_allocation_aus + $all_allocation_os) == 0) {
-	$all_allocation_cass = 1;
-	$all_allocation_aus = 1;
-	$all_allocation_os = 1;
-    }
-    printf A ("Total times PI = %.2f\n", ($pi_allocation_cass + $pi_allocation_aus +
-					      $pi_allocation_os));
-    printf S ("CASS/ATNF = %.2f\n", (100.0 * ($pi_allocation_cass / 
-					      ($pi_allocation_cass + $pi_allocation_aus +
-					       $pi_allocation_os))));
-    printf S ("Other Aus = %.2f\n", (100.0 * ($pi_allocation_aus / 
-					      ($pi_allocation_cass + $pi_allocation_aus +
-					       $pi_allocation_os))));
-    printf S ("O/S = %.2f\n", (100.0 * ($pi_allocation_os / 
-					($pi_allocation_cass + $pi_allocation_aus +
-					 $pi_allocation_os))));
+    printf A ("Total times PI = %.2f\n", $pi_total);
+    printf S ("CASS/ATNF = %.2f\n", (100.0 * ($pi_allocation_cass / $pi_denom)));
+    printf S ("Other Aus = %.2f\n", (100.0 * ($pi_allocation_aus / $pi_denom)));
+    printf S ("O/S = %.2f\n", (100.0 * ($pi_allocation_os / $pi_denom)));
     print S "Time allocation by all users (%):\n";
-    printf A ("Total times all = %.2f\n", ($all_allocation_cass + $all_allocation_aus +
-					   $all_allocation_os));
-    printf S ("CASS/ATNF = %.2f\n", (100.0 * ($all_allocation_cass /
-					      ($all_allocation_cass + $all_allocation_aus +
-					       $all_allocation_os))));
-    printf S ("Other Aus = %.2f\n", (100.0 * ($all_allocation_aus /
-					      ($all_allocation_cass + $all_allocation_aus +
-					       $all_allocation_os))));
-    printf S ("O/S = %.2f\n", (100.0 * ($all_allocation_os /
-					($all_allocation_cass + $all_allocation_aus +
-					 $all_allocation_os))));
+    printf A ("Total times all = %.2f\n", $all_total);
+    printf S ("CASS/ATNF = %.2f\n", (100.0 * ($all_allocation_cass / $all_denom)));
+    printf S ("Other Aus = %.2f\n", (100.0 * ($all_allocation_aus / $all_denom)));
+    printf S ("O/S = %.2f\n", (100.0 * ($all_allocation_os / $all_denom)));
     
     close(S);
     close(A);
@@ -1434,8 +1414,6 @@ sub writeTextSchedules($) {
     print H "<hr><center>\n";
     print H "<p><b><font color=blue size=5>Please Note: </font></b>All times in this schedule\n";
     print H "are in <b>Australian Eastern Standard Time</b>.\n";
-    ## TODO: make this automatic.
-    print H "<br>Daylight Saving will \n";
     printf H ("<p>This is version %d of the current schedule</p>\n", 
 	      $prog->{'term'}->{'version'});
     my $mnth = substr($prog->{'term'}->{'term'}, 4, 3);

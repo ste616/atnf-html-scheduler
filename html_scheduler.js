@@ -490,16 +490,16 @@ const stringToDegrees = function(s, inHours) {
   if (/^\-/.test(sels[0])) {
     isNeg = true;
   }
-  var d = 0, m = 0, s = 0;
-  
-  d = Math.abs(parseInt(sels[0]));
+  var d = 0, m = 0, sec = 0;
+
+  d = Math.abs(parseInt(sels[0], 10));
   if (sels.length > 1) {
-    m = parseInt(sels[1]);
+    m = parseInt(sels[1], 10);
   }
   if (sels.length > 2) {
-    var s = parseFloat(sels[2]);
+    sec = parseFloat(sels[2]);
   }
-  var n = d + m / 60.0 + s / 3600.0;
+  var n = d + m / 60.0 + sec / 3600.0;
   if (isNeg) {
     n *= -1.0;
   }
@@ -785,8 +785,8 @@ const getSemester = function() {
 
 const isElementVisible = function(el) {
     var rect     = el.getBoundingClientRect(),
-        vWidth   = window.innerWidth || doc.documentElement.clientWidth,
-        vHeight  = window.innerHeight || doc.documentElement.clientHeight,
+        vWidth   = window.innerWidth || document.documentElement.clientWidth,
+        vHeight  = window.innerHeight || document.documentElement.clientHeight,
         efp      = function (x, y) { return document.elementFromPoint(x, y) };     
 
     // Return false if it's not in the viewport
@@ -1195,7 +1195,7 @@ const showProjectDetails = function(ident) {
 	var bwfill = s.bandwidth;
 	if (obs == "parkes") {
 	    if (s.scheduled_duration > 0) {
-		bwfill = s.scheduled_start;
+		bwfill = new Date(s.scheduled_start * 1000).toDateString();
 	    } else {
 		bwfill = " ";
 	    }
