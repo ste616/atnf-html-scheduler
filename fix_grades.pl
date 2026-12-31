@@ -31,10 +31,13 @@ while(<OLD>) {
 }
 close(OLD);
 
-open(NEW, $current_grades);
+open(NEW, "<", $current_grades) or die "Unable to open $current_grades: $!\n";
 my $mfile = $current_grades;
-$mfile =~ s/\.csv$/\_mod.csv/;
-open(MOD, ">".$mfile);
+if ($mfile !~ s/\.csv$/_mod.csv/i) {
+    $mfile .= "_mod.csv";
+}
+die "Refusing to overwrite input file $current_grades\n" if $mfile eq $current_grades;
+open(MOD, ">", $mfile) or die "Unable to open $mfile for writing: $!\n";
 while(<NEW>) {
     chomp(my $line = $_);
     $line =~ s/\"//g;

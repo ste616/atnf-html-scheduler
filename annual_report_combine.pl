@@ -12,7 +12,7 @@ for (my $i = 0; $i <= $#ARGV; $i++) {
     open(R, $ARGV[$i]);
     while (<R>) {
 	chomp(my $line = $_);
-	if ($line =~ /^\"(.*)\",\"(.*)\,(.*)$/) {
+	if ($line =~ /^"(.*)","(.*)","?([^"]*)"?$/) {
 	    my $proj = $3;
 	    my $pilist = $1;
 	    my $title = $2;
