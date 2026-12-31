@@ -630,7 +630,7 @@ sub getTitle($) {
     my $title = $cover_ref->{'title'};
     # Alter the title if it's a NAPA proposal.
     my $proptype = $cover_ref->{'type'};
-    if ($proptype eq "NAPA" && $title !~ m{^NAPA}) {
+    if ($proptype =~ /^NAPA$/i && $title !~ m{^NAPA}i) {
 	$title = "NAPA: ".$title;
     }
 
@@ -746,6 +746,8 @@ sub getObs($$$) {
 			      'MARS' => [ "3cm Mars" ],
 			      'K' => [ "13mm" ] );
     my @requested_times;
+    my @raw_times;
+    my @raw_repeats;
     my @repeats;
     my @arrays;
     my @bands;
@@ -791,6 +793,8 @@ sub getObs($$$) {
 				 $tdec, $b, $obs, \%ellim, \%lat);
 	push @radecs, &stripSpacing($ra.",".$dec);
 	push @requested_times, $reptime;
+	push @raw_times, $obsarr->[$i]->{'integrationTime'} * 1.0;
+	push @raw_repeats, $obsarr->[$i]->{'repeats'} * 1.0;
 	#print "time = $reptime reps = ".($obsarr->[$i]->{'repeats'} * $xtra_reps)."\n";
 	push @repeats, $obsarr->[$i]->{'repeats'} * $xtra_reps;
 	if ($obs eq "atca") {
@@ -892,6 +896,8 @@ sub getObs($$$) {
     my $pos_string = &concatArray(\@radecs, \@repeats, 3);
     return {
 	'requested_times' => \@requested_times,
+	'raw_times' => \@raw_times,
+	'raw_repeats' => \@raw_repeats,
 	'summary_requested_times' => $times_string,
 	'requested_arrays' => \@arrays,
 	'summary_requested_arrays' => $arrays_string,
@@ -1062,9 +1068,12 @@ sub roundRequestedTimes($$$$$$) {
 	# Something is horribly wrong, but we let the scheduler deal with it.
 	return ( 1, $rqt );
     }
-    if ($rqt > $time_up) {
-	# The source isn't up for the entire time.
-	while (($rqt / $nrep) > $time_up) {
+    # Allow ~20% calibration overhead above horizon time before splitting a track
+    # (e.g. a 12h request on an 11h source stays as a single 12h slot).
+    my $max_single_track = $time_up * 1.2;
+    if ($rqt > $max_single_track) {
+	# The source isn't up for the entire time even with calibration overhead.
+	while (($rqt / $nrep) > $max_single_track) {
 	    $nrep += 1;
 	}
     }
@@ -1226,6 +1235,7 @@ sub jsonParse($$) {
 		      "comments" => $cmnts,
 		      "other" => &arrayFlattener($cover->{'otherInformation'}),
 		      "proptype" => &zapper($cover->{'type'}),
+		      "previous_project" => (defined $cover->{'previousProject'} ? &zapper($cover->{'previousProject'}) : ""),
 		      "outreach" => &zapper($cover->{'outreachAbstractText'})
 	};
 	my ($principal, $pi_email, $pi_affiliation, $pi_country) = &getPI($cover);
@@ -1354,29 +1364,40 @@ sub semesterTimeSummary($$$$) {
 	%otype = ( "total" => 0, "normal" => 0, "napa" => 0, "large" => 0,
 		   "weird" => 0, "excluded" => 0,
 		   "continuum" => 0, "1zoom" => 0, "64zoom" => 0,
-		   "pulsar" => 0, "vlbi" => 0, "new" => 0, "big" => 0 );
+		   "pulsar" => 0, "vlbi" => 0, "hybrid" => 0,
+		   "zoom" => 0, "tiedarray" => 0, "other_mode" => 0,
+		   "new" => 0, "big" => 0 );
 	%omap = ( "CFB1M" => "continuum", "CFB1M-0.5k" => "1zoom",
 		  "CFB64M-32k" => "64zoom", "CFB1M-pulsar" => "pulsar",
-		  "CFB1-64M" => "hybrid" );
+		  "CFB1-64M" => "hybrid",
+		  "Continuum" => "continuum", "Zoom Mode" => "zoom",
+		  "Tied-array" => "tiedarray", "Other" => "other_mode" );
 	%amap = ( "6a" => "6km", "6b" => "6km", "6c" => "6km", "6d" => "6km",
-		  "any6" => "6km", "1.5a" => "1.5km", "1.5b" => "1.5km",
-		  "1.5c" => "1.5km", "1.5d" => "1.5km", "any1.5" => "1.5km",
+		  "any6" => "6km", "any6km" => "6km",
+		  "1.5a" => "1.5km", "1.5b" => "1.5km",
+		  "1.5c" => "1.5km", "1.5d" => "1.5km",
+		  "any1.5" => "1.5km", "any1.5km" => "1.5km",
 		  "750a" => "750m", "750b" => "750m", "750c" => "750m",
-		  "750d" => "750m", "any750" => "750m", "ew367" => "compact",
-		  "anycompact" => "compact", "ew352" => "compact",
+		  "750d" => "750m", "any750" => "750m", "any750m" => "750m",
+		  "ew367" => "compact", "ew352" => "compact",
+		  "anycompact" => "compact",
 		  "h75/168" => [ "h75", "h168" ],
 		  "h75/h168" => [ "h75", "h168" ],
+		  "any 6km 1.5km" => [ "1.5km", "6km" ],
+		  "any 6km 1.5km 750m" => [ "750m", "1.5km", "6km" ],
 		  "any 750 or greater" => [ "750m", "1.5km", "6km" ],
 		  "any" => "any" );
 	%ttotal = ( "normal" => 0, "large" => 0, "napa" => 0, "continuum" => 0,
 		    "1zoom" => 0, "64zoom" => 0, "pulsar" => 0, "vlbi" => 0,
-		    "new" => 0, "hybrid" => 0 );
+		    "new" => 0, "hybrid" => 0, "zoom" => 0, "tiedarray" => 0,
+		    "other_mode" => 0 );
     } elsif ($obs eq "parkes") {
 	%otype = ( "total" => 0, "normal" => 0, "napa" => 0, "large" => 0,
-		   "weird" => 0, "excluded" => 0,
+		   "weird" => 0, "excluded" => 0, "funded" => 0,
 		   "dfb4" => 0, "caspsr" => 0, "medusa" => 0, "hipsr" => 0,
 		   "unspecified" => 0, "other" => 0, "new" => 0, "big" => 0 );
-	%ttotal = ( "normal" => 0, "large" => 0, "napa" => 0,
+	%ttotal = ( "normal" => 0, "large" => 0, "napa" => 0, "funded" => 0,
+		    "weird" => 0,
 		    "dfb4" => 0, "caspsr" => 0, "medusa" => 0, "hipsr" => 0,
 		    "unspecified" => 0, "other" => 0, "vlbi" => 0, "new" => 0 );
 	%amap = ( "10/50" => "1050cm", "mb" => "multi", "ku" => "ku-band",
@@ -1384,6 +1405,7 @@ sub semesterTimeSummary($$$$) {
     }
     
     my $newcut = &codeToNumber($lp);
+    my $raw_total = 0;
     
     printf "== Summarising time requests.\n";
     if ($obs eq "parkes") {
@@ -1439,6 +1461,11 @@ sub semesterTimeSummary($$$$) {
 	my $o = $p->{'observations'};
 	my $rw = {};
 	my $ptotaltime = 0;
+	if (defined $o->{'raw_times'} && defined $o->{'raw_repeats'}) {
+	    for (my $j = 0; $j <= $#{$o->{'raw_times'}}; $j++) {
+		$raw_total += $o->{'raw_times'}->[$j] * $o->{'raw_repeats'}->[$j];
+	    }
+	}
 	if ($obs eq "atca") {
 	    for (my $j = 0; $j <= $#{$o->{'requested_arrays'}}; $j++) {
 		#printf "DD  %s\n", $o->{'requested_arrays'}->[$j];
@@ -1458,13 +1485,14 @@ sub semesterTimeSummary($$$$) {
 			$array_requests{$ta} = &initBandRef($obs);
 		    }
 		    my $bstring = $o->{'requested_bands'}->[$j];
-		    $bstring =~ s/and//g;
+		    $bstring =~ s/\b(?:and|or)\b/ /gi;
 		    $bstring =~ s/\,/ /g;
 		    $bstring =~ s/\+/ /g;
+		    $bstring =~ s/^\s+|\s+$//g;
 		    if ($bstring eq "3 6cm") {
 			$bstring = "4cm";
 		    }
-		    my @bands = split(/\s+/, $bstring);
+		    my @bands = grep { $_ ne "" } split(/\s+/, $bstring);
 		    my $dt = $o->{'requested_times'}->[$j] / (($#bands + 1) * ($#{$a} + 1));
 		    $dt *= $o->{'nrepeats'}->[$j];
 		    for (my $l = 0; $l <= $#bands; $l++) {
@@ -1555,6 +1583,7 @@ sub semesterTimeSummary($$$$) {
 	'array_totals' => $array_totals,
 	'band_totals' => $band_totals,
 	'total' => $gtotal,
+	'raw_total' => $raw_total,
 	'types' => \%otype,
 	    'total_times' => \%ttotal,
 	    'help_types' => \%helptypes
@@ -1579,23 +1608,24 @@ sub printSummary($$) {
 	my @array_order = ( "h75", "h168", "h214", "compact", "750m", "1.5km", 
 			    "6km", "any" );
 	my @arrs = @{$s->{'arrays'}};
+	my %printed_arr;
 	
-	my $j = 0;
-	while (1) {
-	    for (my $i = 0; $i <= $#arrs; $i++) {
-		my $t = $s->{'requested'}->{$arrs[$i]};
-		if ((($j <= $#array_order) && ($arrs[$i] eq $array_order[$j])) ||
-		    ($j > $#array_order)) {
-		    printf "II %10s %10.1f %10.1f %10.1f %10.1f %10.1f %10.1f\n",
-		    $arrs[$i], $t->{'16cm'}, $t->{'4cm'}, $t->{'15mm'}, 
-		    $t->{'7mm'}, $t->{'3mm'}, $s->{'array_totals'}->{$arrs[$i]};
-		    last;
-		}
+	for my $ao (@array_order) {
+	    if (defined $s->{'requested'}->{$ao}) {
+		my $t = $s->{'requested'}->{$ao};
+		printf "II %10s %10.1f %10.1f %10.1f %10.1f %10.1f %10.1f\n",
+		$ao, $t->{'16cm'}, $t->{'4cm'}, $t->{'15mm'}, 
+		$t->{'7mm'}, $t->{'3mm'}, $s->{'array_totals'}->{$ao};
+		$printed_arr{$ao} = 1;
 	    }
-	    $j++;
-	    if ($j > $#array_order) {
-		last;
-	    }
+	}
+	# Print any unmapped array keys so the rows always sum to Total.
+	for my $ak (sort @arrs) {
+	    next if $printed_arr{$ak};
+	    my $t = $s->{'requested'}->{$ak};
+	    printf "II %10s %10.1f %10.1f %10.1f %10.1f %10.1f %10.1f\n",
+	    substr($ak, 0, 10), $t->{'16cm'}, $t->{'4cm'}, $t->{'15mm'}, 
+	    $t->{'7mm'}, $t->{'3mm'}, $s->{'array_totals'}->{$ak};
 	}
 	my $b = $s->{'band_totals'};
 	printf "II %10s %10.1f %10.1f %10.1f %10.1f %10.1f %10.1f\n", "Total",
@@ -1628,16 +1658,18 @@ sub printSummary($$) {
 
     if ($obs eq "atca") {
 	@reqtypes = ( "total", "new", "normal", "napa", "large", "excluded", 
-		      "weird", "continuum", "1zoom", "64zoom", "hybrid", 
-		      "pulsar", "vlbi", "big" );
+		      "weird", "continuum", "zoom", "tiedarray", "other_mode",
+		      "1zoom", "64zoom", "hybrid", "pulsar", "vlbi", "big" );
 	@reqtitles = ( "All", "New", "Normal", "NAPA", "Large Projects", 
 		       "Legacy Projects", "Weird Projects", "Continuum",
+		       "Zoom Mode", "Tied-array", "Other Mode",
 		       "1 MHz zooms", "64 MHz zooms", "1/64 MHz hybrid",
 		       "Pulsar Binning", "VLBI", "Big Ask" );
     } elsif ($obs eq "parkes") {
-	@reqtypes = ( "total", "new", "normal", "napa", "large", "excluded" );
+	@reqtypes = ( "total", "new", "normal", "napa", "large", "funded",
+		      "weird", "excluded" );
 	@reqtitles = ( "All", "New", "Normal", "NAPA", "Large Projects",
-		       "Funded Projects" );
+		       "Funded (counted)", "Added / Weird", "Funded (excluded)" );
     }
     
     printf "II Request types:\n";
@@ -1682,7 +1714,10 @@ sub printSummary($$) {
     printf "II %30s %10d h\n", "Available time", $ahours;
     my $shours = $ahours * 0.9;
     printf "II %30s %10d h\n", "Schedulable time", $shours;
-    printf "II %30s %10d h\n", "Requested", $s->{'total'};
+    if (defined $s->{'raw_total'} && $s->{'raw_total'} > 0) {
+	printf "II %30s %10.1f h\n", "Requested (raw)", $s->{'raw_total'};
+    }
+    printf "II %30s %10d h\n", "Requested (30m-rounded)", $s->{'total'};
     my $osub = $s->{'total'} / $shours;
     printf "II %30s %10.1f\n", "Oversubscription rate", $osub;
 }
@@ -1827,6 +1862,18 @@ sub printFileJson($$$$$$$$$$$) {
 				  $p->{'coI_countries'}, $p->{'coI_emails'}, $p->{'help'});
 	my $s = $proj->{'slot'};
 	my $o = $p->{'observations'};
+	my $proj_score = $scores->{$p->{'project'}};
+	if (!defined $proj_score && defined $p->{'previous_project'} &&
+	    $p->{'previous_project'} ne "" && defined $scores->{$p->{'previous_project'}}) {
+	    $proj_score = $scores->{$p->{'previous_project'}};
+	    printf "II Using previousProject %s grade %.2f for %s\n",
+		$p->{'previous_project'}, $proj_score, $p->{'project'};
+	}
+	if (!defined $proj_score) {
+	    printf "WW No grade found for %s (previousProject=%s), defaulting to 1.0\n",
+		$p->{'project'}, ($p->{'previous_project'} || "none");
+	    $proj_score = 1.0;
+	}
 	for (my $j = 0; $j <= $#{$o->{'requested_times'}}; $j++) {
 	    for (my $k = 0; $k < $o->{'nrepeats'}->[$j]; $k++) {
 		push @{$s}, &createSlot(
@@ -1836,7 +1883,7 @@ sub printFileJson($$$$$$$$$$$) {
 		    $o->{'requested_sources'}->[$j],
 		    $o->{'requested_positions'}->[$j],
 		    $o->{'requested_times'}->[$j],
-		    $scores->{$p->{'project'}}, 0, 
+		    $proj_score, 0, 
 		    $o->{'requested_lsts'}->[$j]->[0],
 		    $o->{'requested_lsts'}->[$j]->[1]
 		    );
