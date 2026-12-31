@@ -573,7 +573,8 @@ const slotSunSeparationDeg = function(slot, ident, startDate, endDate) {
     return null;
   }
   var midDate = new Date((startDate.getTime() + endDate.getTime()) / 2);
-  var sunRad = sunPosition(date2mjd(midDate));
+  var midMjd = (midDate.getTime() / 86400000) + 40587;
+  var sunRad = sunPosition(midMjd);
   return angularSeparationDeg(deg2rad(raDeg), deg2rad(decDeg), sunRad[0], sunRad[1]);
 };
 
@@ -806,7 +807,7 @@ const isElementVisible = function(el) {
 const makeElement = function(type, text, attrs, classes) {
   var e = document.createElement(type);
   if ((typeof text != "undefined") && (text != null)) {
-    e.innerHTML = text;
+    e.textContent = text;
   }
   if ((typeof attrs != "undefined") && (attrs != null)) {
     for (var a in attrs) {
@@ -927,8 +928,17 @@ const getAuthenticated = function(callback) {
 	if (status == 200 && xhr.response) {
 	  authenticated = xhr.response.authenticated;
 	}
-      }
+	if (typeof callback != "undefined") {
+	  callback();
+	}
+      };
+      xhr.onerror = function() {
+	if (typeof callback != "undefined") {
+	  callback();
+	}
+      };
       xhr.send("request=authenticate&auth=" + encodeURIComponent(userstring));
+      return;
     }
   }
   if (typeof callback != "undefined") {
@@ -948,7 +958,7 @@ const setSemester = function(ssem) {
   // Go to the server and ask for the list of possible semesters.
   var xhr = new XMLHttpRequest();
   xhr.open('GET', spath + "?request=listsemesters&" +
-	   "observatory=" + obs, true);
+	   "observatory=" + encodeURIComponent(obs), true);
   xhr.responseType = "json";
   xhr.onload = function() {
     var status = xhr.status;
@@ -960,7 +970,7 @@ const setSemester = function(ssem) {
       for (var i = 0; i < asem.length; i++) {
 	var o = document.createElement("option");
 	o.setAttribute("value", asem[i]);
-	o.innerHTML = asem[i];
+	o.textContent = asem[i];
 	if (asem[i] == ssem) {
 	  o.setAttribute("selected", "selected");
 	}
@@ -1084,7 +1094,7 @@ const showProjectDetails = function(ident) {
     td = makeElement("td", sd.scheduled_duration + " / " +
 		     sd.requested_duration, { 'id': timeId });
     addDoubleClickHandler(td,
-			  timeSelectorGen(ident, i, timeId));
+			  timeSelectorGen(ident, sn, timeId));
     tr.appendChild(td);
       
     // Add a click handler on this row.
@@ -2100,7 +2110,7 @@ const transformBlock = function(block, rectIndex) {
   var timen = posTime(rect.x(), rect.y());
   // Set the current block to moving so we don't consider it
   // during the resize.
-  block.move = true;
+  block.moving = true;
   var scheduled = false;
   var hoursDuration = 0;
   if ((rectIndex == 0) && (block.rects.length == 1)) {
@@ -2299,9 +2309,9 @@ const loadFile = function(callback, forceServer) {
 	  observatoriesObject[obs].name;
     // We get the file from a CGI script.
     var xhr = new XMLHttpRequest();
-    var gstring = "?request=load&observatory=" + obs;
+    var gstring = "?request=load&observatory=" + encodeURIComponent(obs);
     if (semester != null) {
-      gstring += "&term=" + semester;
+      gstring += "&term=" + encodeURIComponent(semester);
       msg += " " + semester;
     }
     printMessage(msg + ".");
@@ -3076,7 +3086,7 @@ const titleChanger = function() {
     scheduleUpdated();
   }
   inp.addEventListener("change", _listener);
-  inp.addEventListener("blue", _listener);
+  inp.addEventListener("blur", _listener);
 };
 
 const matchTime = function(v) {
@@ -4130,9 +4140,9 @@ const checkServerTime = function(callback) {
   if (navigator.onLine) {
     // We need to be online of course.
     var xhr = new XMLHttpRequest();
-    var gstring = "?request=loadtime&observatory=" + obs;
+    var gstring = "?request=loadtime&observatory=" + encodeURIComponent(obs);
     if (semester != null) {
-      gstring += "&term=" + semester;
+      gstring += "&term=" + encodeURIComponent(semester);
     }
     xhr.open('GET', spath + gstring, true);
     xhr.responseType = "json";
@@ -4263,11 +4273,13 @@ const displayModalMessage = function(msg, showOptions, closeHandlers) {
       n.style.display = "none";
       if ((typeof closeHandlers != "undefined") &&
 	  (typeof closeHandlers.close != "undefined")) {
-	addClickHandler(c, closeHandlers.close);
+	c.onclick = closeHandlers.close;
       } else {
 	// Generic close handler.
-	addClickHandler(c, closeModalMessage);
+	c.onclick = closeModalMessage;
       }
+      y.onclick = null;
+      n.onclick = null;
     } else {
       // We display the yes/no options.
       c.style.display = "none";
@@ -4283,8 +4295,9 @@ const displayModalMessage = function(msg, showOptions, closeHandlers) {
 	  nHandler = closeHandlers.no;
 	}
       }
-      addClickHandler(y, yHandler);
-      addClickHandler(n, nHandler);
+      c.onclick = null;
+      y.onclick = yHandler;
+      n.onclick = nHandler;
     }
     // Show the modal.
     m.style.display = "block";
@@ -4583,7 +4596,7 @@ const slotChangeDisplay = function(id, options, callback, type) {
       if (v == cv) {
 	o.setAttribute("selected", "selected");
       }
-      o.innerHTML = v;
+      o.textContent = v;
       inp.appendChild(o);
     });
   }
@@ -4685,7 +4698,7 @@ const getObservatoryList = function() {
 		observatoriesObject[observatories[i].id] = observatories[i];
 		var o = document.createElement("option");
 		o.setAttribute("value", observatories[i].id);
-		o.innerHTML = observatories[i].name;
+		o.textContent = observatories[i].name;
 		if (observatories[i].id == sobs) {
 		    o.setAttribute("selected", "selected");
 		    obs = sobs;
@@ -4704,7 +4717,9 @@ const getObservatoryList = function() {
 
 // Start the process by loading the file.
 const pageInitBootstrap = function() {
-  return loadFile(pageInit, false);
+  checkLocalTime(function() {
+    return loadFile(pageInit, false);
+  });
 };
 
 const serverAuthCallback = function() {

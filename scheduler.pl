@@ -5,10 +5,12 @@ use CGI qw (:standard);
 use CGI::Carp;
 use JSON;
 use DateTime;
+use Fcntl qw(:flock);
+use File::Temp qw(tempfile);
 use strict;
 
 $CGI::POST_MAX = 2500000;
-$CGI::DISABLE_UPLOADS = 0;
+$CGI::DISABLE_UPLOADS = 1;
 
 my $q = CGI->new;
 my $root_dir = "/n/ste616/usr/schedules";
@@ -42,18 +44,20 @@ my $schedstring = $q->param('schedule');
 my @observatories = &listObservatories();
 my $obscheck = $q->param('observatory');
 my $obs;
-if ($reqtype ne "updateObservatories") {
-    # Check if the observatory is one we know about.
-    for (my $i = 0; $i <= $#observatories; $i++) {
-	if ($obscheck eq $observatories[$i]->{'id'}) {
-	    $obs = $observatories[$i]->{'id'};
-	    last;
+    if ($reqtype ne "updateObservatories") {
+	# Check if the observatory is one we know about and still safe for filenames.
+	for (my $i = 0; $i <= $#observatories; $i++) {
+	    if (defined $obscheck && defined $observatories[$i]->{'id'} &&
+		$obscheck eq $observatories[$i]->{'id'}) {
+		my $safe = &sanitise_input($observatories[$i]->{'id'});
+		$obs = $safe if ($safe ne "" && $safe eq $obscheck);
+		last;
+	    }
 	}
+    } else {
+	# We sanitise the name of the new observatory.
+	$obs = &sanitise_input($obscheck);
     }
-} else {
-    # We sanitise the name of the new observatory.
-    $obs = &sanitise_input($obscheck);
-}
 
 my $term = &sanitise_input(scalar($q->param('term')));
 if (!defined $term) {
@@ -70,7 +74,7 @@ if ($reqtype eq "load") {
     my $ojstring = to_json($oj);
     print $ojstring."\n";
 } elsif ($reqtype eq "save") {
-    my $retjson = { 'action' => 'save', "received" => $schedstring };
+    my $retjson = { 'action' => 'save' };
     if (!&isAuthenticated(scalar($q->param('auth')))) {
 	$retjson->{'error'} = "Authentication required.";
     } elsif (!defined $schedstring) {
@@ -98,11 +102,14 @@ if ($reqtype eq "load") {
     print to_json($retjson)."\n";
 } elsif ($reqtype eq "updateObservatories") {
     my $retjson = { 'action' => "writeobservatories" };
-    if (&isAuthenticated(scalar($q->param('auth')))) {
-	&writeObservatories($q->param('observatories'));
-	$retjson->{'success'} = 1;
-    } else {
+    if (!&isAuthenticated(scalar($q->param('auth')))) {
 	$retjson->{'success'} = 0;
+	$retjson->{'error'} = "Authentication required.";
+    } elsif (!&writeObservatories($q->param('observatories'))) {
+	$retjson->{'success'} = 0;
+	$retjson->{'error'} = "Invalid observatories payload.";
+    } else {
+	$retjson->{'success'} = 1;
     }
     print to_json($retjson)."\n";
 }
@@ -188,30 +195,35 @@ sub listSemesters($) {
 
 sub writeObservatories($) {
     my $obsarrjson = shift;
+    return 0 if (!defined $obsarrjson || $obsarrjson eq "");
     my $obsarr = eval { from_json($obsarrjson) };
-    return if ($@ || ref($obsarr) ne 'ARRAY');
+    return 0 if ($@ || ref($obsarr) ne 'ARRAY');
+    for my $o (@$obsarr) {
+	return 0 if (ref($o) ne 'HASH');
+	my $id = defined $o->{'id'} ? $o->{'id'} : "";
+	my $safe_id = &sanitise_input($id);
+	return 0 if ($safe_id eq "" || $safe_id ne $id);
+    }
     my $jsonfile = $root_dir."/.observatories";
     my $obsobj = { "observatories" => $obsarr };
-    open(J, ">", $jsonfile) or return;
-    print J to_json($obsobj);
-    close(J);
+    my ($tfh, $tname) = tempfile(".observatories.XXXXXX", DIR => $root_dir, UNLINK => 0);
+    return 0 if (!$tfh);
+    flock($tfh, LOCK_EX);
+    print $tfh to_json($obsobj);
+    close($tfh) or do { unlink($tname); return 0; };
+    chmod 0644, $tname;
+    rename($tname, $jsonfile) or do { unlink($tname); return 0; };
+    return 1;
 }
 
 sub listObservatories() {
-    #my $obs = shift;
-
     # Return a list of the observatories we know about.
     my $jsonfile = $root_dir."/.observatories";
     open(J, "<", $jsonfile) or return ();
-    chomp(my $jcontentt = <J>);
+    my $jcontent = do { local $/; <J> };
     close(J);
-    my $json_regex = qr/[a-zA-Z0-9\:\+\-\_\,\.\s\"\{\}\[\]\*]+/;
+    return () if (!defined $jcontent || $jcontent eq "");
 
-    my $jcontent = "";
-    if ($jcontentt =~ /($json_regex)/) {
-	$jcontent = $1;
-    }
-    
     my $jobj = eval { from_json($jcontent) };
     return () if ($@ || ref($jobj) ne 'HASH' || ref($jobj->{'observatories'}) ne 'ARRAY');
     return @{$jobj->{'observatories'}};
@@ -247,18 +259,27 @@ sub saveSchedule($$$) {
 	return 1;
     }
     
-    # Create a new file. We put the date in this filename.
+    # Create a new file atomically (avoiding 1-second collisions and partial writes).
     my $ndate = DateTime->now();
-    my $outfile = sprintf("%s/schedule-%s-%s-%4d%02d%02d_%02d%02d%02d.json",
-			  $root_dir,
-			  $obs,
-			  $term,
-			  $ndate->year(), $ndate->month(), $ndate->day(), 
-			  $ndate->hour(),
-			  $ndate->minute(), $ndate->second());
-    open(O, ">".$outfile) || return 1;
-    print O $schedstring."\n";
-    close(O);
+    my $base = sprintf("%s/schedule-%s-%s-%4d%02d%02d_%02d%02d%02d",
+		       $root_dir,
+		       $obs,
+		       $term,
+		       $ndate->year(), $ndate->month(), $ndate->day(),
+		       $ndate->hour(),
+		       $ndate->minute(), $ndate->second());
+    my $outfile = $base.".json";
+    my $seq = 1;
+    while (-e $outfile) {
+	$outfile = sprintf("%s_%d.json", $base, $seq++);
+    }
+    my ($tfh, $tname) = eval { tempfile(".sched.XXXXXX", DIR => $root_dir, UNLINK => 0) };
+    return 1 if ($@ || !$tfh);
+    flock($tfh, LOCK_EX);
+    print $tfh $schedstring."\n";
+    close($tfh) or do { unlink($tname); return 1; };
+    chmod 0644, $tname;
+    rename($tname, $outfile) or do { unlink($tname); return 1; };
 
     return 0;
 }

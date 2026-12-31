@@ -246,8 +246,17 @@ const getAuthenticated = function(callback) {
 	if (status == 200 && xhr.response) {
 	  authenticated = xhr.response.authenticated;
 	}
-      }
+	if (typeof callback != "undefined") {
+	  callback();
+	}
+      };
+      xhr.onerror = function() {
+	if (typeof callback != "undefined") {
+	  callback();
+	}
+      };
       xhr.send("request=authenticate&auth=" + encodeURIComponent(userstring));
+      return;
     }
   }
   if (typeof callback != "undefined") {
@@ -418,7 +427,7 @@ const fillProjectElements = function() {
 		o.setAttribute("selected", "selected");
 		modSlotSelected = -1;
 	    }
-	    o.innerHTML = accumSlots[i].slot.source;
+	    o.textContent = accumSlots[i].slot.source;
 	    ss.appendChild(o);
 	}
 	slotSelectionHandler();
@@ -454,7 +463,7 @@ const slotSelectionHandler = function() {
 	    td.innerHTML = (i + 1);
 	    tr.appendChild(td);
 	    td = document.createElement("td");
-	    td.innerHTML = project.slot[si].source;
+	    td.textContent = project.slot[si].source;
 	    tr.appendChild(td);
 	    td = document.createElement("td");
 	    td.innerHTML = project.slot[si].scheduled_duration;
@@ -534,7 +543,7 @@ const fillScheduleElements = function() {
 	if (i == scheduleLoaded.displayedProject) {
 	    o.setAttribute("selected", "selected");
 	}
-	o.innerHTML = scheduleLoaded.schedule.program.project[i].ident;
+	o.textContent = scheduleLoaded.schedule.program.project[i].ident;
 	ps.appendChild(o);
     }
     // Add a "New" project.
@@ -638,8 +647,8 @@ const loadFile = function() {
     }
     
     var xhr = new XMLHttpRequest();
-    var gstring = "?request=load&observatory=" + tobs +
-	"&term=" + tterm;
+    var gstring = "?request=load&observatory=" + encodeURIComponent(tobs) +
+	"&term=" + encodeURIComponent(tterm);
     xhr.open('GET', spath + gstring, true);
     xhr.responseType = "json";
     xhr.onload = function() {
@@ -670,7 +679,7 @@ const addSemesters = function(schedobs, toselect) {
 	for (var i = 0; i < createdSemesters[schedobs].length; i++) {
 	    var o = document.createElement("option");
 	    o.setAttribute("value", createdSemesters[schedobs][i]);
-	    o.innerHTML = createdSemesters[schedobs][i];
+	    o.textContent = createdSemesters[schedobs][i];
 	    if (createdSemesters[schedobs][i] == toselect) {
 		o.setAttribute("selected", "selected");
 	    }
@@ -681,7 +690,7 @@ const addSemesters = function(schedobs, toselect) {
     for (var i = 0; i < serverSemesters.length; i++) {
 	var o = document.createElement("option");
 	o.setAttribute("value", serverSemesters[i]);
-	o.innerHTML = serverSemesters[i];
+	o.textContent = serverSemesters[i];
 	if (serverSemesters[i] == toselect) {
 	    o.setAttribute("selected", "selected");
 	}
@@ -706,7 +715,7 @@ const getSemesterList = function() {
     
     var xhr = new XMLHttpRequest();
     xhr.open('GET', spath + "?request=listsemesters&" +
-	     "observatory=" + obsSel, true);
+	     "observatory=" + encodeURIComponent(obsSel), true);
     xhr.responseType = "json";
     xhr.onload = function() {
 	var status = xhr.status;
@@ -825,8 +834,9 @@ const modifyObservatoryHandler = function() {
 	    console.log("error while updating observatories list");
 	}
     }
-    var sstring = "request=updateObservatories&auth=" + userstring +
-	"&observatories=" + JSON.stringify(obsarr);
+    var authTok = window.localStorage.getItem("userstring") || userstring || "";
+    var sstring = "request=updateObservatories&auth=" + encodeURIComponent(authTok) +
+	"&observatories=" + encodeURIComponent(JSON.stringify(obsarr));
     xhr.send(sstring);
 };
 
@@ -844,6 +854,9 @@ const getObservatoryList = function() {
 	var status = xhr.status;
 	if (status == 200) {
 	    emptyDomNode("observatory");
+	    emptyDomNode("termObservatory");
+	    observatoriesObject = {};
+	    observatoriesOrder = [];
 	    var observatories = xhr.response.observatories;
 	    obs = observatories[0].id;
 	    for (var i = 0; i < observatories.length; i++) {
@@ -852,9 +865,9 @@ const getObservatoryList = function() {
 		var o = document.createElement("option");
 		var ot = document.createElement("option");
 		o.setAttribute("value", observatories[i].id);
-		o.innerHTML = observatories[i].name;
+		o.textContent = observatories[i].name;
 		ot.setAttribute("value", observatories[i].id);
-		ot.innerHTML = observatories[i].name;
+		ot.textContent = observatories[i].name;
 		if (observatories[i].id == sobs) {
 		    o.setAttribute("selected", "selected");
 		    ot.setAttribute("selected", "selected");
@@ -907,7 +920,7 @@ const slotModifier = function() {
 	    var nslot = JSON.parse(JSON.stringify(slotDetails.slot));
 	    nslot.scheduled = 0;
 	    nslot.scheduled_duration = 0;
-	    nslot.start_time = 0;
+	    nslot.scheduled_start = 0;
 	    project.slot.push(nslot);
 	    slotDetails.indices.push(project.slot.length - 1);
 	}
@@ -957,7 +970,7 @@ const slotModifier = function() {
 	project.slot[slotDetails.indices[i]].bandwidth =
 	    document.getElementById("modifySlotBandwidth").value;
 	project.slot[slotDetails.indices[i]].requested_duration =
-	    parseInt(document.getElementById("modifySlotDuration").value);
+	    parseFloat(document.getElementById("modifySlotDuration").value);
 	project.slot[slotDetails.indices[i]].array =
 	    document.getElementById("modifySlotConfig").value;
     }
@@ -1249,7 +1262,7 @@ const projectModifier = function() {
 	    "colour": pcolour, "comments": pcomments,
 	    "excluded_dates": [], "help_required": "None",
 	    "ident": pcode, "preferred_dates": "",
-	    "prefers_nights": 0, "title": ptitle,
+	    "prefers_night": 0, "title": ptitle,
 	    "type": ptype, "slot": [ {
 		"source": "default", "array": "any",
 		"scheduled": 0, "scheduled_duration": 0,
