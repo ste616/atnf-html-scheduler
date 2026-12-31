@@ -2006,7 +2006,8 @@ sub writeJSONSchedule($) {
 		'className' => "Green Time",
 		'pi' => "N/A", 'expert' => "N/A",
 		'napas' => "N/A", 'source' => "N/A",
-		'receivers' => "N/A", 'cabb' => "N/A"
+		'receivers' => "N/A", 'cabb' => "N/A",
+		'time_critical' => 0
 	    };
 	    $ctime = DateTime->from_epoch(
 		epoch => $slot->{'scheduled_start'});
@@ -2023,7 +2024,8 @@ sub writeJSONSchedule($) {
 	    'className' => "Schedule", 'pi' => $proj->{'PI'},
 	    'expert' => "N/A", 'napas' => "None",
 	    'source' => "N/A", 'receivers' => "N/A",
-	    'cabb' => "N/A"
+	    'cabb' => "N/A",
+	    'time_critical' => ($slot->{'time_critical'}) ? 1 : 0
 	};
 	if ($proj->{'type'} eq "MAINT") {
 	    # Maintenance time.
@@ -2064,7 +2066,8 @@ sub writeJSONSchedule($) {
 	    'className' => "Green Time",
 	    'pi' => "N/A", 'expert' => "N/A",
 	    'napas' => "N/A", 'source' => "N/A",
-	    'receivers' => "N/A", 'cabb' => "N/A"
+	    'receivers' => "N/A", 'cabb' => "N/A",
+	    'time_critical' => 0
 	};
     }
     # Make the JSON string.
@@ -2087,7 +2090,8 @@ sub writeJSONSchedule($) {
 	    if ($slot->{'scheduled'} == 1) {
 		push @{$pr->{'slots'}}, { 'start_epoch' => $slot->{'scheduled_start'} * 1,
 					  'end_epoch' => ($slot->{'scheduled_start'} +
-							  $slot->{'scheduled_duration'} * 3600) };
+							  $slot->{'scheduled_duration'} * 3600),
+					  'time_critical' => ($slot->{'time_critical'}) ? 1 : 0 };
 	    }
 	}
 	$json_override{$proj->{'ident'}} = $pr;
