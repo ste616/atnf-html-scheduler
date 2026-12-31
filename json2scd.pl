@@ -8,6 +8,8 @@ use DateTime;
 use POSIX;
 use Astro::Time;
 use Storable qw(dclone);
+use File::Temp qw(tempdir);
+use File::Copy qw(move);
 use strict;
 
 my $json = JSON->new->allow_nonref;
@@ -87,8 +89,6 @@ if ($infile =~ /\.json$/) {
     # Write out statistics for the Annual Report.
     print " statistics\n";
     &writeStatistics($truncprog);
-    
-    close(P);
 } elsif ($infile =~ /\.scd$/) {
     # We've been given an SCD file, we change to JSON.
     open(S, $infile) || die "Unable to open SCD $infile\n";
@@ -167,10 +167,10 @@ sub truncateProgram($) {
 		# We can truncate the slot if we need to and it is an appropriate type.
 		if (($truncprog->{'project'}->[$i]->{'slot'}->[$j]->{'scheduled_start'} < $ereleasee) &&
 		    (($truncprog->{'project'}->[$i]->{'slot'}->[$j]->{'scheduled_start'} +
-		      $truncprog->{'project'}->[$i]->{'slot'}->[$j]->{'scheduled_duration'}) > $ereleasee) &&
+		      ($truncprog->{'project'}->[$i]->{'slot'}->[$j]->{'scheduled_duration'} * 3600)) > $ereleasee) &&
 		    ($truncprog->{'project'}->[$i]->{'ident'} eq "MAINT")) {
 		    $truncprog->{'project'}->[$i]->{'slot'}->[$j]->{'scheduled_duration'} =
-			$ereleasee - $truncprog->{'project'}->[$i]->{'slot'}->[$j]->{'scheduled_start'};
+			($ereleasee - $truncprog->{'project'}->[$i]->{'slot'}->[$j]->{'scheduled_start'}) / 3600.0;
 		}
 		push @nslots, $truncprog->{'project'}->[$i]->{'slot'}->[$j];
 	    }
@@ -436,7 +436,7 @@ sub outfilePrefix($) {
 
     # Check if the directory is present.
     if (!-d $obsStrings{'directory'}) {
-	system "mkdir ".$obsStrings{'directory'};
+	mkdir($obsStrings{'directory'}) or die "Unable to create $obsStrings{'directory'}: $!\n";
     }
     
     return $outfile;
@@ -584,7 +584,7 @@ sub writePostscriptSchedule($) {
     my $janmjd;
     if ($obsStrings{'timezoneHours'} > 0) {
 	$firstutc = 24.0 - $obsStrings{'timezoneHours'};
-	$janmjd = cal2mjd(31, 12, $t->year(), ($firstutc / 24.0));
+	$janmjd = cal2mjd(31, 12, $t->year() - 1, ($firstutc / 24.0));
     } else {
 	$firstutc = -1.0 * $obsStrings{'timezoneHours'};
 	$janmjd = cal2mjd(1, 1, $t->year(), ($firstutc / 24.0));
@@ -609,8 +609,7 @@ sub writePostscriptSchedule($) {
 
     # Convert this into PDF.
     my $outpdf = $pfx.".pdf";
-    my $mkpdf_cmd = "ps2pdf ".$outps." ".$outpdf;
-    system $mkpdf_cmd;
+    system("ps2pdf", $outps, $outpdf);
     
 }
 
@@ -1082,7 +1081,8 @@ sub ps_sch_box($$$) {
 	    $tstring = sprintf " (%s) () () () () () nasa_box", $sstring;
 	} elsif ($proj->{'ident'} eq "BL") {
 	    if ($slot->{'source'} =~ /^\!/) {
-		my $sstring = $slot->{'source'} =~ s/^\!//;
+		my $sstring = $slot->{'source'};
+		$sstring =~ s/^\!//;
 		$tstring = sprintf " (%s) () () () () () bl_box", $sstring;
 	    } else {
 		$tstring = sprintf " (BL) () ((%s)) ((%s)) () (%s) bl_box",
@@ -1857,22 +1857,15 @@ sub writeGraphicalSchedules($) {
 
     my $imwidth = 848;
     my $imheight = 1102;
-    my $jdir = "/tmp/junk".$obsStrings{'name'};
-    if (-d $jdir) {
-	system "rm -rf $jdir";
-    }
-    system "mkdir $jdir";
+    my $jdir = tempdir("junk_XXXXXX", TMPDIR => 1, CLEANUP => 1);
 
     # Make and crop all the PNGs.
     my $pngfile_pfx = $obsStrings{'short'};
-    #    my $convcmd = "/usr/bin/convert -background white -alpha off ".
-    #	"-density 300 -resize ".$imwidth."x".$imheight." -scene 1 ".
-    #	$psfile." ".$jdir."/".$pngfile_pfx."%03d.png";
-    my $convcmd = "/usr/bin/pdftoppm -png -thinlinemode solid -scale-to-x ".$imwidth.
-	" -scale-to-y ".$imheight." -x 65 -y 65 -W 680 -H 978 ".
-	$pdffile." ".$jdir."/".$pngfile_pfx;
-    system $convcmd;
-    my @bigpng = glob "'${jdir}/${pngfile_pfx}*.png'";
+    system("/usr/bin/pdftoppm", "-png", "-thinlinemode", "solid",
+	   "-scale-to-x", $imwidth, "-scale-to-y", $imheight,
+	   "-x", 65, "-y", 65, "-W", 680, "-H", 978,
+	   $pdffile, $jdir."/".$pngfile_pfx);
+    my @bigpng = glob("${jdir}/${pngfile_pfx}*.png");
     my $ndir = $obsStrings{'directory'};
     for (my $i = 0; $i <= $#bigpng; $i++) {
 	my $opng = $bigpng[$i];
@@ -1880,12 +1873,8 @@ sub writeGraphicalSchedules($) {
 	# We do the - substitute first since the tmp directory definitely
 	# has no - in it, whereas the final directory may well have.
 	$opng =~ s/\-/0/g;
-	$opng =~ s/$jdir/$ndir/;
-	#my $cropcmd = "/usr/bin/convert -crop 674x1008+65+25 ".
-	#    $bigpng[$i]." ".$opng;
-	#system $cropcmd;
-	my $mvcmd = "mv ".$bigpng[$i]." ".$opng;
-	system $mvcmd;
+	$opng =~ s/^\Q$jdir\E/$ndir/;
+	move($bigpng[$i], $opng) or warn "Unable to move $bigpng[$i] to $opng: $!\n";
     }
 
     # Work out the start Monday.
@@ -1964,13 +1953,11 @@ sub writeGraphicalSchedules($) {
 	print O "<td><img src=\"".$sdpng."\"></td></tr>\n";
 	print O "</table>\n";
         print O "<p><hr><address>Last Modified: Jamie Stevens ".
-	    `date +"(%d-%b-%Y)"`."</address></body></html>\n";
+	    DateTime->now->strftime("(%d-%b-%Y)")."</address></body></html>\n";
 	print O "<?php include( \$_SERVER['DOCUMENT_ROOT'] . \"".
 	    "/includes/footer.inc\" ) ?>\n";
 
 	close(O);
-
-	system "chmod u+x $hpage";
     }
     
 }

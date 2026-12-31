@@ -214,13 +214,13 @@ if ((defined $refjref) && ($fixbands == 1)) {
 		if ($refidx >= 0) {
 		    if (defined $refjref->{'program'}->{'project'}->[$refidx]->{'slot'}->[$j]->{'bands'}) {
 			$bref = $refjref->{'program'}->{'project'}->[$refidx]->{'slot'}->[$j]->{'bands'};
+			printf("CORRECTING BAND SPECIFICATION FOR SLOT %d OF %s; BAND WAS %s, IS %s\n",
+			       $j, $jref->{'program'}->{'project'}->[$i]->{'ident'},
+			       $jref->{'program'}->{'project'}->[$i]->{'slot'}->[$j]->{'bands'}->[0],
+			       join(" ", ref($bref) eq 'ARRAY' ? @$bref : ()));
+			$jref->{'program'}->{'project'}->[$i]->{'slot'}->[$j]->{'bands'} = $bref;
+			$changemade = 1;
 		    }
-		    printf("CORRECTING BAND SPECIFICATION FOR SLOT %d OF %s; BAND WAS %s, IS %s\n",
-			   $j, $jref->{'program'}->{'project'}->[$i]->{'ident'},
-			   $jref->{'program'}->{'project'}->[$i]->{'slot'}->[$j]->{'bands'}->[0],
-			   join(" ", ref($bref) eq 'ARRAY' ? @$bref : ()));
-		    $jref->{'program'}->{'project'}->[$i]->{'slot'}->[$j]->{'bands'} = $bref;
-		    $changemade = 1;
 		}
 	    }
 	}
@@ -510,7 +510,9 @@ if ($changemade == 1) {
 # Write out the JSON.
 if ($json_output eq "") {
     $json_output = $json_input;
-    $json_output =~ s/\.json$/_modified.json/;
+    if ($json_output !~ s/\.json$/_modified.json/) {
+	$json_output .= "_modified.json";
+    }
 }
 open(O, ">".$json_output) || die "Unable to open $json_output for writing\n";
 printf O "%s\n", $json->pretty->encode($jref);
@@ -593,7 +595,10 @@ sub getObsOnly($$$) {
     my @radecs;
     my @lsts;
 
-    my $obstablestring = `iconv -f utf-8 -t utf-8 -c $obsfile`;
+    open(my $ic, "-|", "iconv", "-f", "utf-8", "-t", "utf-8", "-c", $obsfile)
+	or die "Unable to run iconv on $obsfile: $!\n";
+    my $obstablestring = do { local $/; <$ic> };
+    close($ic);
     $obstablestring =~ s/\&\#x.*?\;//g;
     my $obsref = decode_json $obstablestring;
     
@@ -744,7 +749,11 @@ sub translateCoord($$$$$) {
 	# We have p1 = Lon, p2 = Lat
 	#$p1 *= 180 / $pi;
 	#$p2 *= 180 / $pi;
-	my ($ra, $dec) = (`cotra radec=$p1,$p2 type=galactic` =~ m{J2000:\s+(\S+)\s+(\S+)});
+	open(my $cfh, "-|", "cotra", "radec=$p1,$p2", "type=galactic")
+	    or die "Unable to run cotra: $!\n";
+	my $cotra_out = do { local $/; <$cfh> };
+	close($cfh);
+	my ($ra, $dec) = ($cotra_out =~ m{J2000:\s+(\S+)\s+(\S+)});
 	$ra =~ s/\.\d+$//;
 	$dec =~ s/\.\d+$//;
 	$ra_string = $ra;

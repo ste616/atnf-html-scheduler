@@ -1,7 +1,6 @@
 #!/usr/bin/perl
 
 use URI;
-#use Web::Scraper;
 use Encode;
 use DateTime;
 use JSON;
@@ -12,6 +11,8 @@ use Astro::Coord;
 use Astro::Time;
 use POSIX;
 use Data::Dumper;
+use File::Copy qw(copy);
+use File::Path qw(remove_tree);
 use strict;
 
 # This script does all the necessary preparatory work for the semester.
@@ -66,7 +67,7 @@ GetOptions(
     "clean" => \$clean,
     "obs=s" => \$obs,
     "legacy=s" => \@legacy,
-    "maintdays" => \$maintenance_periods,
+    "maintdays=s" => \$maintenance_periods,
     "maintenance=i" => \$maint_time,
     "vlbi=i" => \$vlbi_time,
     "calibration=i" => \$calibration_time,
@@ -150,7 +151,7 @@ if (!$ignore_scores) {
 
 # Step 7. prepare the summary file.
 # Get the public holidays.
-my %publicHolidays = &getPublicHolidays();
+my %publicHolidays = ();
 # Get the semester start and end dates.
 my $semesterDetails = &semesterDateRange($sem);
 printf "II Semester runs from %s to %s (%d days)\n", 
@@ -291,14 +292,19 @@ sub printOutreachAbstracts($$$) {
     # The base directory.
     my $bdir = sprintf("%s/%s_outreach", lc($sem), lc($obs));
     if (!-d $bdir) {
-	system "mkdir $bdir";
+	mkdir($bdir) or die "Unable to create $bdir: $!\n";
     }
     for (my $i = 0; $i <= $#{$projects}; $i++) {
 	my $aname = sprintf("%s/%s.html", $bdir, 
 			    lc($projects->[$i]->{'project'}));
-	open(O, ">".$aname);
+	open(O, ">", $aname) or die "Unable to open $aname: $!\n";
 	binmode(O, ":utf8");
-	printf O "<p>%s</p>\n", $projects->[$i]->{'outreach'};
+	my $out = defined $projects->[$i]->{'outreach'} ? $projects->[$i]->{'outreach'} : "";
+	$out =~ s/&/&amp;/g;
+	$out =~ s/</&lt;/g;
+	$out =~ s/>/&gt;/g;
+	$out =~ s/"/&quot;/g;
+	printf O "<p>%s</p>\n", $out;
 	close(O);
     }
 }
@@ -314,12 +320,12 @@ sub makeMasterDirectory($$) {
 	$makeit = 0;
 	if ($clean == 1) {
 	    printf "== Directory cleaning required.\n";
-	    system "rm -rf $semdir";
+	    remove_tree($semdir);
 	    $makeit = 2;
 	}
     }
     if ($makeit >= 1) {
-	system "mkdir ".$semdir;
+	mkdir($semdir);
 	if (-d $semdir) {
 	    if ($makeit == 2) {
 		print "II Directory made successfully.\n";
@@ -347,7 +353,7 @@ sub getProposalArchive($$) {
     # If we've been given the name of a file, we copy it in.
     if (($propfile ne "") && (-e $propfile)) {
 	printf "== Copying proposal zip file %s to %s ...", $propfile, $outfile;
-	system "cp \"".$propfile."\" ".$outfile;
+	copy($propfile, $outfile);
 	if (-e $outfile) {
 	    print " success.\n";
 	} else {
@@ -370,7 +376,7 @@ sub extractProposalArchive($) {
     my $exp_file = $semdname."S-proposals.zip";
     if (-e $exp_file) {
 	printf "II found file %s\n", $exp_file;
-	system "unzip -qq $exp_file";
+	system("unzip", "-qq", $exp_file);
     } else {
 	printf "!! unable to find file %s!\n", $exp_file;
 	exit;
@@ -388,7 +394,7 @@ sub downloadProposalMapping($$) {
 
     if (($omapfile ne "") && (-e $omapfile)) {
 	printf "== Copying proposal map file %s to %s ...", $omapfile, $mapfile;
-	system "cp \"".$omapfile."\" \"".$mapfile."\"";
+	copy($omapfile, $mapfile);
 	if (-e $mapfile) {
 	    print " success.\n";
 	} else {
@@ -418,7 +424,7 @@ sub downloadScores($$) {
 	    $scorefile .= ".csv";
 	}
 	printf "== Copying score file %s to %s ...", $oscorefile, $scorefile;
-	system "cp \"".$oscorefile."\" \"".$scorefile."\"";
+	copy($oscorefile, $scorefile);
 	if (-e $scorefile) {
 	    print " success.\n";
 	} else {
@@ -631,8 +637,8 @@ sub nicePrint($$) {
 	$maxlength = 1e9;
     }
     for (my $i = 0; $i <= $#e; $i++) {
-	if (defined $a && defined $b) {
-	    $e[$i] =~ s/$a/$b/g;
+	if (defined $ra && defined $rb) {
+	    $e[$i] =~ s/$ra/$rb/g;
 	}
 	my $le = length($e[$i]);
 	if (($tlen + $lo + $le + 1) > $maxlength) {
@@ -1091,7 +1097,11 @@ sub translateCoord($$$$$) {
 	# We have p1 = Lon, p2 = Lat
 	#$p1 *= 180 / $pi;
 	#$p2 *= 180 / $pi;
-	my ($ra, $dec) = (`cotra radec=$p1,$p2 type=galactic` =~ m{J2000:\s+(\S+)\s+(\S+)});
+	open(my $cfh, "-|", "cotra", "radec=$p1,$p2", "type=galactic")
+	    or die "Unable to run cotra: $!\n";
+	my $cotra_out = do { local $/; <$cfh> };
+	close($cfh);
+	my ($ra, $dec) = ($cotra_out =~ m{J2000:\s+(\S+)\s+(\S+)});
 	$ra =~ s/\.\d+$//;
 	$dec =~ s/\.\d+$//;
 	$ra_string = $ra;
@@ -1158,54 +1168,6 @@ sub roundRequestedTimes($$$$$$) {
     my $arqt = ceil($rqt / (0.5 * $nrep)) * 0.5;
     
     return ( $nrep, $arqt );
-}
-
-sub getPublicHolidays() {
-    # Set up the web scraper.
-    my $dates = scraper {
-	process 'table td', "dates[]" => 'TEXT';
-	process 'table tr', "rows[]" => 'TEXT';
-    };
-    
-    # Get the information from the web site.
-    my $res;
-    #my $res = $dates->scrape(
-#	URI->new("https://www.industrialrelations.nsw.gov.au/public-holidays/public-holidays-in-nsw")
-#	);
-
-    return undef;
-    
-    # Work out the shape of the table.
-    my $nrows = $#{$res->{rows}} + 1;
-    #printf "found %d rows\n", $nrows;
-    my $ncols = ($#{$res->{dates}} + 1) / $nrows;
-    #printf "there must be %d columns\n", $ncols;
-    
-    # Form the dates.
-    my %phdates;
-    for (my $i = 1; $i < $ncols; $i++) {
-	my $year = $res->{dates}->[$i] * 1;
-	for (my $j = 1; $j < $nrows; $j++) {
-	    my $n = $j * $ncols + $i;
-	    my $d = Encode::encode("ascii", $res->{dates}->[$n]);
-	    $d =~ s/\?//g;
-	    #printf "d is \"%s\"\n", $d;
-	    $d =~ s/^.*\,\s*(.*)$/$1/;
-	    my @de = split(/\s+/, $d);
-	    my $day = $de[0];
-	    my $month = &month2number($de[1]);
-	    if (($d ne "") && ($month > 0)){
-		#printf "%4d - %02d - %02d\n", $year, $month, $day;
-		my $dt = DateTime->new(
-		    year => $year, month => $month, day => $day,
-		    hour => 0, time_zone => 'Australia/Sydney' );
-		my $k = sprintf "%4d-%02d-%02d", $year, $month, $day;
-		$phdates{$k} = { 'datetime' => $dt,
-				 'string' => sprintf "%02d/%02d", $day, $month };
-	    }
-	}
-    }
-    return %phdates;
 }
 
 sub month2number($) {
@@ -1286,10 +1248,16 @@ sub jsonParse($$) {
 	(my $proj) = $dir =~ m(^$semdir/$obs/(\S+)$);
 	# Read in the cover sheet and the observations tables.We pass it through
 	# iconv so we don't get problems with invalid characters not in UTF-8.
-	my $coverstring = `iconv -f utf-8 -t utf-8 -c $dir/coversheet.json`;
+	open(my $ic1, "-|", "iconv", "-f", "utf-8", "-t", "utf-8", "-c", "$dir/coversheet.json")
+	    or die "Unable to run iconv on $dir/coversheet.json: $!\n";
+	my $coverstring = do { local $/; <$ic1> };
+	close($ic1);
 	$coverstring =~ s/\&\#x.*?\;//g;
 	my $cover = decode_json $coverstring;
-	my $obstablestring = `iconv -f utf-8 -t utf-8 -c $dir/observations.json`;
+	open(my $ic2, "-|", "iconv", "-f", "utf-8", "-t", "utf-8", "-c", "$dir/observations.json")
+	    or die "Unable to run iconv on $dir/observations.json: $!\n";
+	my $obstablestring = do { local $/; <$ic2> };
+	close($ic2);
 	$obstablestring =~ s/\&\#x.*?\;//g;
 	#print $dir."\n";
 	#print $obstablestring."\n";
@@ -1353,10 +1321,16 @@ sub xmlParse($$) {
 	(my $proj) = $dir =~ m{^$semdir/$obs/(\S+)$};
 	# Read in the cover sheet and the observation tables. We pass it through
 	# iconv so we don't get problems with invalid characters not in UTF-8.
-	my $coverstring = `iconv -f utf-8 -t utf-8 -c $dir/coversheet.xml`;
+	open(my $ic1, "-|", "iconv", "-f", "utf-8", "-t", "utf-8", "-c", "$dir/coversheet.xml")
+	    or die "Unable to run iconv on $dir/coversheet.xml: $!\n";
+	my $coverstring = do { local $/; <$ic1> };
+	close($ic1);
 	$coverstring =~ s/\&\#x.*?\;//g;
 	my $cover = XMLin($coverstring, ForceContent => 1);
-	my $obstablestring = `iconv -f utf-8 -t utf-8 -c $dir/observations.xml`;
+	open(my $ic2, "-|", "iconv", "-f", "utf-8", "-t", "utf-8", "-c", "$dir/observations.xml")
+	    or die "Unable to run iconv on $dir/observations.xml: $!\n";
+	my $obstablestring = do { local $/; <$ic2> };
+	close($ic2);
 	$obstablestring =~ s/\&\#x.*?\;//g;
 	my $obstable = XMLin(
 	    $obstablestring, keyattr => [],
