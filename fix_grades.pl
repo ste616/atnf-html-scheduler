@@ -1,4 +1,5 @@
 #!/usr/bin/perl
+use strict;
 
 # This script takes two files, being the grades for the
 # current scheduling semester, and the grades for the
@@ -18,7 +19,7 @@ if (!-e $previous_grades) {
     die "Unable to find previous grade file!\n";
 }
 
-open(OLD, $previous_grades);
+open(OLD, "<", $previous_grades) or die "Unable to open $previous_grades: $!\n";
 my %oldscores;
 while(<OLD>) {
     chomp(my $line = $_);
@@ -43,7 +44,7 @@ while(<NEW>) {
     $line =~ s/\"//g;
     my @els = split(/\,/, $line);
     if ($els[0] ne "Project") {
-	if ($els[3] < 0) {
+	if (defined $els[3] && $els[3] =~ /^-?\d+(?:\.\d+)?$/ && $els[3] < 0) {
 	    print $els[0]." ".$els[3]."\n";
 	    print "  replacing score\n";
 	    if (defined $oldscores{$els[0]}) {

@@ -68,8 +68,8 @@ for (my $i = 0; $i <= $#semnames; $i++) {
 	    'phd_1mhz' => 0, 'phd_zooms' => 0, 'phd_64mhz' => 0,
 	    'phd_pulsar' => 0, 'phd_vlbi' => 0, 'male_pi' => 0,
 	    'female_pi' => 0, 'notspecified_pi' => 0,
-	    'male_phd_pi' => 0, 'female_phd_pi' => 0,
-	    'notspecified_phd_pi' => 0, 'continuing' => 0
+	    'phd_male_pi' => 0, 'phd_female_pi' => 0,
+	    'phd_notspecified_pi' => 0, 'continuing' => 0
     }
     };
     $sn++;
@@ -199,7 +199,10 @@ sub get_coversheet_string($) {
     my $csname = shift;
     #print "getting coversheet information from file $csname\n";
     
-    my $coverstring = `iconv -f utf-8 -t utf-8 -c $csname`;
+    open(my $ic, "-|", "iconv", "-f", "utf-8", "-t", "utf-8", "-c", $csname)
+	or die "Unable to run iconv on $csname: $!\n";
+    my $coverstring = do { local $/; <$ic> };
+    close($ic);
     $coverstring =~ s/\&\#.*?\;//g;
     my $cover = XMLin($coverstring, ForceContent => 1);
     return $cover;
@@ -405,7 +408,7 @@ sub get_successful_projects($$) {
 	return \@acc;
     }
 
-    open(A, $fname) || die "Unable to open $fname for reading";
+    open(A, "<", $fname) || die "Unable to open $fname for reading: $!\n";
     my $l = 0;
     my $code_idx = -1;
     my $accepted_idx = -1;
@@ -423,8 +426,8 @@ sub get_successful_projects($$) {
 		}
 	    }
 	    $l = 1;
-	} else {
-	    if ($els[$accepted_idx] == 1) {
+	} elsif ($code_idx >= 0 && $accepted_idx >= 0) {
+	    if (defined $els[$accepted_idx] && $els[$accepted_idx] == 1) {
 		if ((($obs eq "atca") && ($els[$code_idx] =~ /^C/)) ||
 		    (($obs eq "parkes") && ($els[$code_idx] =~ /^P/))) {
 		    push @acc, $els[$code_idx];

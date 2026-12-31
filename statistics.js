@@ -20,6 +20,9 @@ const loadFile = function(fname, callback) {
       callback(status, xhr.response);
     }
   };
+  xhr.onerror = function() {
+    callback(xhr.status || -1, null);
+  };
   xhr.send();
 };
 
@@ -208,7 +211,10 @@ const plotDiversity = function(data) {
 };
 
 const fileLoaded = function(status, data) {
-  //console.log(data);
+  if (status !== null || !data) {
+    console.log("Failed to load statistics data:", status);
+    return;
+  }
   plotDiversity(data);
 };
 
