@@ -544,6 +544,39 @@ const sunPosition = function(mjd) {
   return [ alpha, delta ];
 };
 
+// Angular separation between two sky positions (radians) in degrees.
+const angularSeparationDeg = function(ra1Rad, dec1Rad, ra2Rad, dec2Rad) {
+  var dRa = ra2Rad - ra1Rad;
+  var dDec = dec2Rad - dec1Rad;
+  var a = Math.sin(dDec / 2) * Math.sin(dDec / 2) +
+      Math.cos(dec1Rad) * Math.cos(dec2Rad) *
+      Math.sin(dRa / 2) * Math.sin(dRa / 2);
+  var c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
+  return rad2deg(c);
+};
+
+// Return Sun separation (degrees) for a scheduled slot, or null if not applicable.
+const slotSunSeparationDeg = function(slot, ident, startDate, endDate) {
+  if (!slot || !slot.position || !slot.position.ra || !slot.position.dec) {
+    return null;
+  }
+  var uIdent = String(ident || "").toUpperCase();
+  if (uIdent === "MAINT" || uIdent === "CONFIG" || uIdent === "VLBI" || uIdent === "CABB") {
+    return null;
+  }
+  if (slot.position.ra === "00:00:00" && slot.position.dec === "-90:00:00") {
+    return null;
+  }
+  var raDeg = stringToDegrees(slot.position.ra, true);
+  var decDeg = stringToDegrees(slot.position.dec, false);
+  if (!isFinite(raDeg) || !isFinite(decDeg)) {
+    return null;
+  }
+  var midDate = new Date((startDate.getTime() + endDate.getTime()) / 2);
+  var sunRad = sunPosition(date2mjd(midDate));
+  return angularSeparationDeg(deg2rad(raDeg), deg2rad(decDeg), sunRad[0], sunRad[1]);
+};
+
 // Given any number, put it between 0 and 1.
 const turnFraction = function(f) {
   return numberBounds(f, 1);
@@ -1081,12 +1114,9 @@ const showProjectDetails = function(ident) {
     // Display the comments for the project.
     fillId("projectcomments", project.details.comments);
     // Show the date preferences.
-    var nc = document.getElementById("nighttime");
-    if (project.details.prefers_night == 0) {
-      nc.checked = false;
-    } else {
-      nc.checked = true;
-    }
+    // No slot is selected yet, so clear the per-epoch time-critical checkbox.
+    var tc = document.getElementById("timecritical");
+    tc.checked = false;
     if ((project.details.excluded_dates instanceof Array) &&
 	(project.details.excluded_dates.length > 0)) {
       project.details.excluded_dates.sort();
@@ -2869,6 +2899,8 @@ const selectSlot = function(slotnumber) {
   console.log(psps);
   var lstIndicator = document.getElementById("sourceUseLST");
   lstIndicator.checked = (psps.lst_limits_used == 0) ? false : true;
+  var tc = document.getElementById("timecritical");
+  tc.checked = Boolean(psps.time_critical);
   
   // Remove any previous restrictions from the canvas.
   constraintBoxGroup.destroyChildren();
@@ -3787,6 +3819,14 @@ const scheduleInsert = function(ident, slotNumber, time, force, duration) {
 	       slot.scheduled_duration + " hours starting at " +
 	       datetimeToString(startingDate) + ".");
 
+  // Warn if the scheduled source is within 10 degrees of the Sun.
+  var sunSep = slotSunSeparationDeg(slot, ident, startingDate, endDate);
+  if (sunSep !== null && sunSep < 10.0) {
+    printMessage(ident + " (" + slot.source + ") is only " +
+		 sunSep.toFixed(1) + " deg from the Sun during this slot!",
+		 "warning");
+  }
+
   // Redraw everything.
   scheduleUpdated();
 
@@ -3985,8 +4025,8 @@ const clearSlotSelector = function() {
 
   // Clear the inputs.
   fillId("projectcomments", "");
-  var nc = document.getElementById("nighttime");
-  nc.checked = false;
+  var tc = document.getElementById("timecritical");
+  tc.checked = false;
   
   fillInput("gooddates", "");
   fillInput("baddates", "");
@@ -4302,20 +4342,20 @@ const checkLocalTime = function(callback) {
 
 showLineState();
 
-// Our event handler for when the nighttime checkbox changes state.
-const nighttimeChange = function() {
-  var nc = document.getElementById("nighttime");
-  // Are we actually looking at a project now?
-  if (previouslySelectedProject == null) {
+// Our event handler for when the time-critical checkbox changes state.
+const timeCriticalChange = function() {
+  var tc = document.getElementById("timecritical");
+  // Are we actually looking at a project and slot now?
+  if ((previouslySelectedProject == null) ||
+      (previouslySelectedSlot == null)) {
     // Nope. Set the checkbox back to unchecked.
-    nc.checked = false;
+    tc.checked = false;
     return;
   }
 
-  // Get the current state.
-  var cs = nc.checked;
-  // Set this in the project details.
-  previouslySelectedProject.details.prefers_night = (nc.checked) ? 1 : 0;
+  // Set this on the selected epoch (slot).
+  previouslySelectedProject.details.slot[previouslySelectedSlot].time_critical =
+    (tc.checked) ? 1 : 0;
   // Save the change locally.
   updateLocalSchedule();
 };
@@ -4558,9 +4598,9 @@ const slotChangeDisplay = function(id, options, callback, type) {
 
 // Configure some event handlers on existing nodes.
 const staticEventHandlers = function() {
-  // Enable the check box for nighttimes.
-  var nc = document.getElementById("nighttime");
-  nc.addEventListener("change", nighttimeChange);
+  // Enable the check box for per-epoch time-critical observations.
+  var tc = document.getElementById("timecritical");
+  tc.addEventListener("change", timeCriticalChange);
 
   // Enable the check box and inputs for LST restrictions.
   var ul = document.getElementById("sourceUseLST");
