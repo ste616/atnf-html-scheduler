@@ -677,9 +677,10 @@ const getObservatory = function() {
 	serverModificationTime = null;
 	semester = null;
 	emptyDomNode("termSelected");
+	// Save the new observatory first, then let getSemester() load its schedule once.
+	window.localStorage.setItem(observatoryKey, obs);
 	getSemester();
-	checkServerTime(pageInitBootstrap);
-	checkLocalTime(pageInitBootstrap);
+	return;
     }
   }
   // Store this value.
@@ -708,11 +709,15 @@ const getSemester = function() {
 	(ssem != null)) {
       // Something has been cached, so we check if the cache has
       // expired.
-      var jssem = JSON.parse(ssem);
-      var o = new Date(jssem.time);
-      if ((n.getTime() - o.getTime()) < (5 * 86400 * 1000)) {
-	// This was set less than 5 days ago, so this is valid.
-	semester = jssem.semester;
+      try {
+	var jssem = JSON.parse(ssem);
+	var o = new Date(jssem.time);
+	if ((n.getTime() - o.getTime()) < (5 * 86400 * 1000)) {
+	  // This was set less than 5 days ago, so this is valid.
+	  semester = jssem.semester;
+	}
+      } catch (err) {
+	console.warn("Ignoring corrupt cached semester:", err);
       }
     }
   } else {
@@ -723,8 +728,13 @@ const getSemester = function() {
       localChecked = false;
       localModificationTime = null;
       serverModificationTime = null;
+      if (semester != null) {
+	window.localStorage.setItem(semesterKey + "_" + obs, JSON.stringify({
+	  'time': n.getTime(), 'semester': semester
+	}));
+      }
       checkServerTime(pageInitBootstrap);
-      //checkLocalTime(pageInitBootstrap);
+      return;
     }
   }
 
@@ -734,7 +744,7 @@ const getSemester = function() {
       'time': n.getTime(), 'semester': semester
     }));
   }
-    checkLocalTime(pageInitBootstrap);
+  checkServerTime(pageInitBootstrap);
 
     
 };
@@ -848,6 +858,7 @@ const setObservatory = function(sobs) {
       oe.options[i].removeAttribute("selected");
     }
   }
+  oe.value = sobs;
 
 };
 
@@ -4040,10 +4051,17 @@ const pageInit = function(status, data) {
     if (scheduleData.program.hasOwnProperty('releasedates')) {
 	if (scheduleData.program.releasedates.hasOwnProperty('start')) {
 	    fillInput("startrelease", scheduleData.program.releasedates.start);
+	} else {
+	    fillInput("startrelease", "");
 	}
 	if (scheduleData.program.releasedates.hasOwnProperty('end')) {
 	    fillInput("endrelease", scheduleData.program.releasedates.end);
+	} else {
+	    fillInput("endrelease", "");
 	}
+    } else {
+	fillInput("startrelease", "");
+	fillInput("endrelease", "");
     }
     
   setupCanvas(scheduleData);
@@ -4121,8 +4139,12 @@ const getLocalSchedule = function() {
   var keyName = localKey + "-" + obs + "-" + semester;
   var localSchedule = window.localStorage.getItem(keyName);
   if ((typeof localSchedule != "undefined") &&
-      (localSchedule != "undefined")) {
-    return JSON.parse(localSchedule);
+      (localSchedule != "undefined") && (localSchedule != null)) {
+    try {
+      return JSON.parse(localSchedule);
+    } catch (err) {
+      console.warn("Ignoring corrupt local schedule:", err);
+    }
   }
   return null;
 };
@@ -4156,8 +4178,12 @@ const saveScheduleToServer = function() {
       var status = xhr.status;
       if (status === 200 && xhr.response && !xhr.response.error) {
 	printMessage("Schedule saved to the server.");
-	var resp = JSON.parse(xhr.response.received);
-	serverModificationTime = resp.modificationTime;
+	try {
+	  var resp = JSON.parse(xhr.response.received);
+	  serverModificationTime = resp.modificationTime;
+	} catch (err) {
+	  console.warn("Could not parse saved schedule echo:", err);
+	}
 	displayModificationTimes();
       } else {
 	var msg = (xhr.response && xhr.response.error) ?

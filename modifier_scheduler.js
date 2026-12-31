@@ -561,10 +561,14 @@ const saveCurrentSchedule = function(scheduleLoaded) {
 const undoScheduleModification = function() {
     if ((schedulesLoaded[displayedSchedule].numModifications > 0) &&
 	(schedulesLoaded[displayedSchedule].previous != "")) {
-	var psched = JSON.parse(schedulesLoaded[displayedSchedule].previous);
-	schedulesLoaded[displayedSchedule] = psched;
-	fillScheduleElements();
-	fillProjectElements();
+	try {
+	    var psched = JSON.parse(schedulesLoaded[displayedSchedule].previous);
+	    schedulesLoaded[displayedSchedule] = psched;
+	    fillScheduleElements();
+	    fillProjectElements();
+	} catch (err) {
+	    console.warn("Failed to undo modification (corrupt snapshot):", err);
+	}
     }
 };
       
@@ -1094,7 +1098,19 @@ const slotAdder = function() {
     makeScheduleModification(scheduleLoaded);
 };
 
+const normalizeColourCode = function(colourCode) {
+    if (typeof colourCode !== "string") {
+	return projectTypeColours.Astro;
+    }
+    var cleaned = colourCode.trim().replace(/^#/, "").toLowerCase();
+    if (!/^[0-9a-f]{6}$/.test(cleaned)) {
+	return projectTypeColours.Astro;
+    }
+    return cleaned;
+};
+
 const changeProjectColour = function(colourCode) {
+    colourCode = normalizeColourCode(colourCode);
     var pcs = document.getElementById("projectColourStandard");
     var valueSet = false;
     for (const t in projectTypeColours) {
@@ -1175,10 +1191,7 @@ const projectModifier = function() {
 		      "inputError");
     }
     var ptype = document.getElementById("projectType").value;
-    var pcolour = document.getElementById("projectColour").value;
-    if (pcolour == "") {
-	pcolour = projectTypeColours.Astro;
-    }
+    var pcolour = normalizeColourCode(document.getElementById("projectColour").value);
     var pcomments = document.getElementById("projectComments").value;
     
     if (changePossible == false) {
@@ -1411,9 +1424,13 @@ const saveScheduleToServer = function() {
 	    var status = xhr.status;
 	    if (status === 200 && xhr.response && !xhr.response.error) {
 		console.log("Schedule saved to the server.");
-		var resp = JSON.parse(xhr.response.received);
-		scheduleLoaded.modTime = resp.modificationTime;
-		scheduleLoaded.schedule.modificationTime = resp.modificationTime;
+		try {
+		    var resp = JSON.parse(xhr.response.received);
+		    scheduleLoaded.modTime = resp.modificationTime;
+		    scheduleLoaded.schedule.modificationTime = resp.modificationTime;
+		} catch (err) {
+		    console.warn("Could not parse saved schedule echo:", err);
+		}
 		scheduleLoaded.numModifications = 0;
 		scheduleLoaded.previous = "";
 		fillScheduleElements();

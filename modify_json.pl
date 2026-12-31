@@ -168,7 +168,7 @@ if ($clearall == 1) {
     # We copy all the codes into the clearance list.
     @codeclears = ();
     for (my $j = 0; $j <= $#{$jref->{'program'}->{'project'}}; $j++) {
-	push @codeclears, $jref->{'program'}->{'project'}->[$j];
+	push @codeclears, $jref->{'program'}->{'project'}->[$j]->{'ident'};
     }
 }
 
@@ -177,7 +177,7 @@ if ($clearall == 1) {
 if ($#codeclears >= 0) {
     for (my $i = 0; $i <= $#codeclears; $i++) {
 	for (my $j = 0; $j <= $#{$jref->{'program'}->{'project'}}; $j++) {
-	    if ($jref->{'program'}->{'project'}->[$j] eq $codeclears[$i]) {
+	    if ($jref->{'program'}->{'project'}->[$j]->{'ident'} eq $codeclears[$i]) {
 		# Unschedule all the slots.
 		$changemade = 1;
 		printf("CLEARING SCHEDULED SLOTS FOR PROJECT %s\n",
@@ -218,7 +218,7 @@ if ((defined $refjref) && ($fixbands == 1)) {
 		    printf("CORRECTING BAND SPECIFICATION FOR SLOT %d OF %s; BAND WAS %s, IS %s\n",
 			   $j, $jref->{'program'}->{'project'}->[$i]->{'ident'},
 			   $jref->{'program'}->{'project'}->[$i]->{'slot'}->[$j]->{'bands'}->[0],
-			   join(" ", $bref));
+			   join(" ", ref($bref) eq 'ARRAY' ? @$bref : ()));
 		    $jref->{'program'}->{'project'}->[$i]->{'slot'}->[$j]->{'bands'} = $bref;
 		    $changemade = 1;
 		}
