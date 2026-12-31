@@ -230,21 +230,24 @@ const getAuthenticated = function(callback) {
       // Get rid of the hash at the front.
       userstring = userstring.substring(1);
       // Save this in the local storage so we don't keep having to
-      // supply it.
+      // supply it, then strip the token from the address bar.
       window.localStorage.setItem("userstring", userstring);
+      if (window.history && window.history.replaceState) {
+	window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      }
     }
     if ((userstring != null) && (userstring != "")) {
       var xhr = new XMLHttpRequest();
-      xhr.open('GET', spath + "?request=authenticate&" +
-	       "auth=" + userstring);
+      xhr.open('POST', spath, true);
+      xhr.setRequestHeader('Content-type', 'application/x-www-form-urlencoded');
       xhr.responseType = "json";
       xhr.onload = function() {
 	var status = xhr.status;
-	if (status == 200) {
+	if (status == 200 && xhr.response) {
 	  authenticated = xhr.response.authenticated;
 	}
       }
-      xhr.send();
+      xhr.send("request=authenticate&auth=" + encodeURIComponent(userstring));
     }
   }
   if (typeof callback != "undefined") {
@@ -1406,7 +1409,7 @@ const saveScheduleToServer = function() {
 	xhr.responseType = "json";
 	xhr.onload = function() {
 	    var status = xhr.status;
-	    if (status === 200) {
+	    if (status === 200 && xhr.response && !xhr.response.error) {
 		console.log("Schedule saved to the server.");
 		var resp = JSON.parse(xhr.response.received);
 		scheduleLoaded.modTime = resp.modificationTime;
@@ -1416,12 +1419,14 @@ const saveScheduleToServer = function() {
 		fillScheduleElements();
 		fillProjectElements();
 	    } else {
-		console.log("Failed to save schedule to the server.");
+		var err = (xhr.response && xhr.response.error) ? xhr.response.error : "unknown error";
+		console.log("Failed to save schedule to the server: " + err);
 	    }
 	}
-	var sstring = "request=save&observatory=" +
-	    scheduleData.program.observatory.observatory +
-	    "&term=" + scheduleData.program.term.term +
+	var authTok = userstring || window.localStorage.getItem("userstring") || "";
+	var sstring = "request=save&auth=" + encodeURIComponent(authTok) +
+	    "&observatory=" + encodeURIComponent(scheduleData.program.observatory.observatory) +
+	    "&term=" + encodeURIComponent(scheduleData.program.term.term) +
 	    "&schedule=" + encodeURIComponent(JSON.stringify(scheduleData));
 	xhr.send(sstring);
     }

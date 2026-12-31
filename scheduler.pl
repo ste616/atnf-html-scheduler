@@ -65,13 +65,15 @@ if ($reqtype eq "load") {
     print &loadLatest($obs, $term)."\n";
 } elsif ($reqtype eq "loadtime") {
     my $jstring = &loadLatest($obs, $term);
-    my $j = from_json($jstring);
-    my $oj = { 'modificationTime' => $j->{'modificationTime'} };
+    my $j = eval { from_json($jstring) };
+    my $oj = ($@ || ref($j) ne 'HASH') ? { 'error' => 'Invalid schedule JSON' } : { 'modificationTime' => $j->{'modificationTime'} };
     my $ojstring = to_json($oj);
     print $ojstring."\n";
 } elsif ($reqtype eq "save") {
     my $retjson = { 'action' => 'save', "received" => $schedstring };
-    if (!defined $schedstring) {
+    if (!&isAuthenticated(scalar($q->param('auth')))) {
+	$retjson->{'error'} = "Authentication required.";
+    } elsif (!defined $schedstring) {
 	$retjson->{'error'} = "No schedule given.";
     } else {
 	my $rv = &saveSchedule($obs, $term, $schedstring);
@@ -88,31 +90,15 @@ if ($reqtype eq "load") {
     $retjson->{'semesters'} = \@semesters;
     print to_json($retjson)."\n";
 } elsif ($reqtype eq "authenticate") {
-    my $retjson = { 'authenticated' => 0 };
-    my @authtokens = &loadAuthFile();
-    for (my $i = 0; $i <= $#authtokens; $i++) {
-	if ($q->param('auth') eq $authtokens[$i]) {
-	    $retjson->{'authenticated'} = 1;
-	    last;
-	}
-    }
+    my $retjson = { 'authenticated' => &isAuthenticated(scalar($q->param('auth'))) ? 1 : 0 };
     print to_json($retjson)."\n";
 } elsif ($reqtype eq "listobservatories") {
     my $retjson = { 'action' => 'listobservatories' };
     $retjson->{'observatories'} = \@observatories;
     print to_json($retjson)."\n";
 } elsif ($reqtype eq "updateObservatories") {
-    # Check we have a valid authentication token.
-    my @authtokens = &loadAuthFile();
-    my $isauthed = 0;
-    for (my $i = 0; $i <= $#authtokens; $i++) {
-	if ($q->param('auth') eq $authtokens[$i]) {
-	    $isauthed = 1;
-	    last;
-	}
-    }
     my $retjson = { 'action' => "writeobservatories" };
-    if ($isauthed) {
+    if (&isAuthenticated(scalar($q->param('auth')))) {
 	&writeObservatories($q->param('observatories'));
 	$retjson->{'success'} = 1;
     } else {
@@ -121,9 +107,27 @@ if ($reqtype eq "load") {
     print to_json($retjson)."\n";
 }
 
+sub isAuthenticated($) {
+    my $candidate = shift;
+    return 0 if (!defined $candidate || $candidate eq "");
+    my @authtokens = &loadAuthFile();
+    my $matched = 0;
+    for my $tok (@authtokens) {
+	next if ($tok eq "");
+	if (length($candidate) == length($tok)) {
+	    my $diff = 0;
+	    for (my $i = 0; $i < length($tok); $i++) {
+		$diff |= ord(substr($candidate, $i, 1)) ^ ord(substr($tok, $i, 1));
+	    }
+	    $matched = 1 if ($diff == 0);
+	}
+    }
+    return $matched;
+}
+
 sub loadAuthFile() {
     my $authfile = $root_dir."/.auth";
-    open(A, $authfile);
+    open(A, "<", $authfile) or return ();
     my @authtokens;
     while(<A>) {
 	chomp(my $line = $_);
@@ -138,33 +142,33 @@ sub loadLatest($$) {
     my $obs = shift;
     my $term = shift;
 
+    return "{}" if (!defined $obs || $obs eq "");
     my $pattern = $root_dir."/schedule-$obs";
     if ($term ne "") {
 	$pattern .= "-$term";
     }
     $pattern .= "*.json";
-    # Allow for escaping special characters.
-    $pattern =~ s/\s/\\ /g;
-    # Load the latest JSON file we have.
-    my @files = `ls -t $pattern | head -n 1`;
-    chomp(my $jsonfile = $files[0]);
-    open(J, $jsonfile);
+    # Avoid spawning a shell; use glob() and sort by mtime descending.
+    my @files = sort { ((stat($b))[9] || 0) <=> ((stat($a))[9] || 0) } glob($pattern);
+    return "{}" if (!@files);
+    my $jsonfile = $files[0];
+    open(J, "<", $jsonfile) or return "{}";
     my $json_content = do { local $/; <J> };
     close(J);
-    return $json_content;
+    return defined $json_content ? $json_content : "{}";
 }
 
 sub listSemesters($) {
     my $obs = shift;
     
-    # Return a list of the semesters that we have schedules for.
+    # Return a list of the semesters that we have schedules for (no shell).
     my @semesters;
-    open(L, "-|") || exec "ls -t ".$root_dir."/schedule-$obs*.json";
-    while(<L>) {
-	chomp;
-	my $line = $_;
-	if (($line =~ /schedule\-$obs\-(.*)\-.*\.json$/) ||
-	    ($line =~ /schedule\-$obs\-([^-]*)\.json$/)) {
+    return @semesters if (!defined $obs || $obs eq "");
+    my @files = sort { ((stat($b))[9] || 0) <=> ((stat($a))[9] || 0) }
+                glob($root_dir."/schedule-$obs*.json");
+    for my $line (@files) {
+	if (($line =~ /schedule\-\Q$obs\E\-(.*)\-.*\.json$/) ||
+	    ($line =~ /schedule\-\Q$obs\E\-([^-]*)\.json$/)) {
 	    my $s = $1;
 	    my $sf = 0;
 	    for (my $i = 0; $i <= $#semesters; $i++) {
@@ -178,17 +182,17 @@ sub listSemesters($) {
 	    }
 	}
     }
-    close(L);
 
     return @semesters;
 }
 
 sub writeObservatories($) {
     my $obsarrjson = shift;
-    my $obsarr = from_json($obsarrjson);
+    my $obsarr = eval { from_json($obsarrjson) };
+    return if ($@ || ref($obsarr) ne 'ARRAY');
     my $jsonfile = $root_dir."/.observatories";
     my $obsobj = { "observatories" => $obsarr };
-    open(J, ">".$jsonfile);
+    open(J, ">", $jsonfile) or return;
     print J to_json($obsobj);
     close(J);
 }
@@ -197,9 +201,8 @@ sub listObservatories() {
     #my $obs = shift;
 
     # Return a list of the observatories we know about.
-    my @observatories;
     my $jsonfile = $root_dir."/.observatories";
-    open(J, $jsonfile);
+    open(J, "<", $jsonfile) or return ();
     chomp(my $jcontentt = <J>);
     close(J);
     my $json_regex = qr/[a-zA-Z0-9\:\+\-\_\,\.\s\"\{\}\[\]\*]+/;
@@ -209,7 +212,8 @@ sub listObservatories() {
 	$jcontent = $1;
     }
     
-    my $jobj = from_json($jcontent);
+    my $jobj = eval { from_json($jcontent) };
+    return () if ($@ || ref($jobj) ne 'HASH' || ref($jobj->{'observatories'}) ne 'ARRAY');
     return @{$jobj->{'observatories'}};
 }
 
@@ -219,7 +223,11 @@ sub saveSchedule($$$) {
     my $schedstring = shift;
 
     # Check that what we have is actually a schedule.
-    my $cjson = from_json($schedstring);
+    my $cjson = eval { from_json($schedstring) };
+    if ($@ || ref($cjson) ne 'HASH') {
+	$errstring = "invalid JSON schedule";
+	return 1;
+    }
     #print Dumper $cjson;
     my $outobs = &sanitise_input($cjson->{'program'}->{'observatory'}->{'observatory'});
     my $outterm = &sanitise_input($cjson->{'program'}->{'term'}->{'term'});
@@ -262,14 +270,11 @@ sub sanitise_input {
 	return "";
     }
     
-    # We make sure bad characters don't get in here.
-    my $goodchars = qr/[a-zA-Z0-9\:\+\-\_\,\.\s]+/;
-    my $badchars = qr/[^a-zA-Z0-9\:\+\-\_\,\.\s]/;
-
-    $u =~ s/$badchars//g;
+    # Restrict identifiers used in filenames to safe characters only.
+    $u =~ s/[^a-zA-Z0-9_-]//g;
 
     my $c = "";
-    if ($u =~ /($goodchars)/) {
+    if ($u =~ /\A([a-zA-Z0-9_-]+)\z/) {
 	$c = $1;
     }
 

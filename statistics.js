@@ -10,11 +10,12 @@ var parkesFile = "parkes_statistics.json";
 const loadFile = function(fname, callback) {
   var xhr = new XMLHttpRequest();
   xhr.open('GET', fname, true);
-  xhr.reponseType = "json";
+  xhr.responseType = "json";
   xhr.onload = function() {
     var status = xhr.status;
     if (status === 200) {
-      callback(null, JSON.parse(xhr.response));
+      var data = (typeof xhr.response === "string") ? JSON.parse(xhr.response) : xhr.response;
+      callback(null, data);
     } else {
       callback(status, xhr.response);
     }
@@ -56,24 +57,17 @@ const plotDiversity = function(data) {
       malePhdData.push(data.projectDetails[semName].proposed.phd_male_pi);
       femalePhdData.push(data.projectDetails[semName].proposed.phd_female_pi);
       unspecifiedPhdData.push(data.projectDetails[semName].proposed.phd_notspecified_pi);
-      var msr = data.projectDetails[semName].successful.male_pi /
-	  data.projectDetails[semName].proposed.male_pi;
-      var fsr = data.projectDetails[semName].successful.female_pi /
-	  data.projectDetails[semName].proposed.female_pi;
-      var usr = data.projectDetails[semName].successful.notspecified_pi /
-	  data.projectDetails[semName].proposed.notspecified_pi;
-      maleSuccessfulData.push(msr * 100);
-      femaleSuccessfulData.push(fsr * 100);
-      unspecifiedSuccessfulData.push(usr * 100);
-      var mpsr = data.projectDetails[semName].successful.phd_male_pi /
-	  data.projectDetails[semName].proposed.phd_male_pi;
-      var fpsr = data.projectDetails[semName].successful.phd_female_pi /
-	  data.projectDetails[semName].proposed.phd_female_pi;
-      var upsr = data.projectDetails[semName].successful.phd_notspecified_pi /
-	  data.projectDetails[semName].proposed.phd_notspecified_pi;
-      malePhdSuccessfulData.push(mpsr * 100);
-      femalePhdSuccessfulData.push(fpsr * 100);
-      unspecifiedPhdSuccessfulData.push(upsr * 100);
+      var safePct = function(num, den) {
+	return (den > 0) ? (num / den) * 100 : 0;
+      };
+      var p = data.projectDetails[semName].proposed;
+      var s = data.projectDetails[semName].successful;
+      maleSuccessfulData.push(safePct(s.male_pi, p.male_pi));
+      femaleSuccessfulData.push(safePct(s.female_pi, p.female_pi));
+      unspecifiedSuccessfulData.push(safePct(s.notspecified_pi, p.notspecified_pi));
+      malePhdSuccessfulData.push(safePct(s.phd_male_pi, p.phd_male_pi));
+      femalePhdSuccessfulData.push(safePct(s.phd_female_pi, p.phd_female_pi));
+      unspecifiedPhdSuccessfulData.push(safePct(s.phd_notspecified_pi, p.phd_notspecified_pi));
     }
   }
   var maleColor = "#ffd700";

@@ -629,7 +629,7 @@ const fillId = function(id, text, addClasses, remClasses) {
 
   if ((typeof text != "undefined") && (text != null) &&
       (typeof e != "undefined") && (e != null)) {
-    e.innerHTML = text;
+    e.textContent = text;
   }
 
   domAddClasses(e, addClasses);
@@ -867,21 +867,24 @@ const getAuthenticated = function(callback) {
       // Get rid of the hash at the front.
       userstring = userstring.substring(1);
       // Save this in the local storage so we don't keep having to
-      // supply it.
+      // supply it, then strip the token from the address bar.
       window.localStorage.setItem("userstring", userstring);
+      if (window.history && window.history.replaceState) {
+	window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      }
     }
     if ((userstring != null) && (userstring != "")) {
       var xhr = new XMLHttpRequest();
-      xhr.open('GET', spath + "?request=authenticate&" +
-	       "auth=" + userstring);
+      xhr.open('POST', spath, true);
+      xhr.setRequestHeader('Content-type', 'application/x-www-form-urlencoded');
       xhr.responseType = "json";
       xhr.onload = function() {
 	var status = xhr.status;
-	if (status == 200) {
+	if (status == 200 && xhr.response) {
 	  authenticated = xhr.response.authenticated;
 	}
       }
-      xhr.send();
+      xhr.send("request=authenticate&auth=" + encodeURIComponent(userstring));
     }
   }
   if (typeof callback != "undefined") {
@@ -4151,21 +4154,24 @@ const saveScheduleToServer = function() {
     xhr.responseType = "json";
     xhr.onload = function() {
       var status = xhr.status;
-      if (status === 200) {
+      if (status === 200 && xhr.response && !xhr.response.error) {
 	printMessage("Schedule saved to the server.");
 	var resp = JSON.parse(xhr.response.received);
 	serverModificationTime = resp.modificationTime;
 	displayModificationTimes();
       } else {
-	printMessage("Failed to save schedule to the server.",
-		     "error");
+	var msg = (xhr.response && xhr.response.error) ?
+	    ("Failed to save schedule: " + xhr.response.error) :
+	    "Failed to save schedule to the server.";
+	printMessage(msg, "error");
 	displayModificationTimes();
       }
     }
-    //xhr.send({ "request": "save",
-    //	       "schedule": JSON.stringify(scheduleData) });
-    var sstring = "request=save&observatory=" + obs +
-	"&term=" + semester + "&schedule=" + encodeURIComponent(JSON.stringify(scheduleData));
+    var authTok = window.localStorage.getItem("userstring") || "";
+    var sstring = "request=save&auth=" + encodeURIComponent(authTok) +
+	"&observatory=" + encodeURIComponent(obs) +
+	"&term=" + encodeURIComponent(semester) +
+	"&schedule=" + encodeURIComponent(JSON.stringify(scheduleData));
     xhr.send(sstring);
   }
 };
